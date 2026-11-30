@@ -203,6 +203,38 @@ class A2aRemoteCallActivityBehaviourTest {
     }
 
     // ========================================================================
+    // Missing prompt guard
+    // ========================================================================
+
+    /**
+     * A config without a prompt (agentic-mode config) executed on the main flow must fail
+     * with a clean BpmnError instead of an NPE, and must not invoke the remote agent.
+     */
+    @org.junit.jupiter.api.Test
+    void missingPromptThrowsBpmnError() {
+        A2aInvocationService invocationService = mock(A2aInvocationService.class);
+        A2aRemoteCallActivityBehaviour behaviour = new A2aRemoteCallActivityBehaviour(invocationService);
+
+        for (String prompt : new String[] {null, "", "   "}) {
+            ExecutionEntity execution = mock(ExecutionEntity.class);
+            ActivityImpl activity = mock(ActivityImpl.class);
+            A2aRemoteCallConfig config = new A2aRemoteCallConfig("http://example.com", prompt, "test", "desc");
+
+            when(execution.getActivity()).thenReturn(activity);
+            when(activity.getId()).thenReturn("task1");
+            when(activity.getProperty(A2aRemoteCallParseListener.CONFIG_PROPERTY_KEY)).thenReturn(config);
+
+            BpmnError thrown = assertThrows(BpmnError.class, () -> behaviour.execute(execution));
+
+            assertEquals("a2a-remote-call-error", thrown.getErrorCode());
+            assertEquals("a2a-remote task 'task1' has no prompt; "
+                    + "prompt is required outside an agentic ad-hoc subprocess", thrown.getMessage());
+            verify(execution, never()).setVariable(any(), any());
+        }
+        verifyNoInteractions(invocationService);
+    }
+
+    // ========================================================================
     // Generators / Providers
     // ========================================================================
 

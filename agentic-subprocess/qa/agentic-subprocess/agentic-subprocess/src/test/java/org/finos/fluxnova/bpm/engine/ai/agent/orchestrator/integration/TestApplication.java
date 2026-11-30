@@ -13,9 +13,14 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 // AgentLlmOrchestratorAutoConfiguration is also excluded: it registers AgentProviderParseListener
 // which validates provider names at deploy time, but tests mock LlmService directly and
 // use provider="test" which has no real registration.
+// A2aRemoteCallAutoConfiguration is excluded by name: a2a-remote-call arrives transitively through
+// the orchestrator, but declares spring-web as "provided", so it is not on this module's test
+// classpath. Spring would fail to introspect the auto-configuration and the whole context would
+// not load. These tests do not exercise remote A2A calls.
 @SpringBootApplication(exclude = {AgentConfigAutoConfiguration.class,
                 AgentDiscoveryAutoConfiguration.class, AgentToolInvocationAutoConfiguration.class,
                 AgentLlmOrchestratorAutoConfiguration.class,
-                AgentOrchestratorAutoConfiguration.class})
+                AgentOrchestratorAutoConfiguration.class},
+                excludeName = "org.finos.fluxnova.bpm.engine.ai.a2a.autoconfigure.A2aRemoteCallAutoConfiguration")
 public class TestApplication {
 }

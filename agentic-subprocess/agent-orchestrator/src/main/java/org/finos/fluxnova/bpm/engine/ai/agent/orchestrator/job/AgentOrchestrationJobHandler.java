@@ -14,6 +14,7 @@ import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.ResolvedContext;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.registry.AgentContextSpecRegistry;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.registry.AgentToolCatalogueRegistry;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.AgentContextResolver;
+import org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.RemoteAgentToolEnricher;
 import org.finos.fluxnova.bpm.engine.ai.agent.llm.service.LlmService;
 import org.finos.fluxnova.bpm.engine.ai.agent.model.AgentConfig;
 import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.model.AgentOrchestrationConfig;
@@ -98,6 +99,8 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
     private final AgentStateManager stateManager;
     private final AgentTerminationHandler agentTerminationHandler;
     private final PromptExpressionResolver promptExpressionResolver;
+    /** Adds agent card skills to remote-agent tools with EL URLs each turn; may be null. */
+    private final RemoteAgentToolEnricher remoteAgentToolEnricher;
 
     public AgentOrchestrationJobHandler(AgentConfigRegistry agentConfigRegistry,
             AgentToolCatalogueRegistry toolCatalogueRegistry,
@@ -117,7 +120,25 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
             ToolInvocationService toolInvocationService, AgentStateManager stateManager,
             AgentTerminationHandler agentTerminationHandler,
             PromptExpressionResolver promptExpressionResolver) {
+        this(agentConfigRegistry, toolCatalogueRegistry, contextSpecRegistry, contextResolver,
+                llmService, toolInvocationService, stateManager, agentTerminationHandler,
+                promptExpressionResolver, null);
+    }
+
+    /**
+     * @param remoteAgentToolEnricher adds agent card name/description/skills to remote-agent
+     *                                tools with EL URLs on each turn; may be {@code null}
+     */
+    public AgentOrchestrationJobHandler(AgentConfigRegistry agentConfigRegistry,
+            AgentToolCatalogueRegistry toolCatalogueRegistry,
+            AgentContextSpecRegistry contextSpecRegistry, AgentContextResolver contextResolver,
+            LlmService llmService,
+            ToolInvocationService toolInvocationService, AgentStateManager stateManager,
+            AgentTerminationHandler agentTerminationHandler,
+            PromptExpressionResolver promptExpressionResolver,
+            RemoteAgentToolEnricher remoteAgentToolEnricher) {
         this.promptExpressionResolver = promptExpressionResolver;
+        this.remoteAgentToolEnricher = remoteAgentToolEnricher;
         this.agentConfigRegistry = agentConfigRegistry;
         this.toolCatalogueRegistry = toolCatalogueRegistry;
         this.contextSpecRegistry = contextSpecRegistry;
@@ -208,6 +229,14 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
                     scopeExecutionId);
             agentTerminationHandler.complete(runtimeService, scopeExecutionId);
             return;
+        }
+
+        // Remote agents with EL URLs (e.g. ${amlAgentUrl}) can only be resolved against an
+        // execution, so their agent card name/description/skills are applied per turn.
+        if (remoteAgentToolEnricher != null) {
+            catalogue = remoteAgentToolEnricher.enrich(catalogue,
+                    elementId -> findActivityInScope(elementId, execution),
+                    value -> resolveExpression(value, execution));
         }
 
         // Fallback to empty spec if no context is declared — resolver will include all process
@@ -325,8 +354,24 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
             return;
         }
 
-        String url = getRemoteAgentUrl(entry, execution);
-        if (url == null) {
+        // Resolve EL url/agentRef here and turn failures (e.g. an unset variable) into a
+        // tool error for the LLM. Throwing would roll back the whole turn, including the
+        // LLM call, and the job retries would repeat that call before ending in an incident.
+        String url;
+        String agentRef;
+        try {
+            url = getRemoteAgentUrl(entry, execution);
+            agentRef = getRemoteAgentRef(entry, execution);
+        } catch (RuntimeException e) {
+            LOG.warn("dispatchA2aJob() cannot resolve URL/agentRef for remote agent '{}': {}",
+                    entry.elementId(), e.getMessage());
+            enqueueFailure(tc.toolCallId(),
+                    "Cannot resolve URL or agentRef for remote agent '" + entry.elementId() + "': "
+                            + e.getMessage(),
+                    execution, commandContext);
+            return;
+        }
+        if (url == null || url.isBlank()) {
             LOG.warn("dispatchA2aJob() no URL found for remote agent '{}'", entry.elementId());
             enqueueFailure(tc.toolCallId(),
                     "No URL configured for remote agent: " + entry.elementId(),
@@ -336,7 +381,7 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
 
         A2aRemoteInvokeConfig config = new A2aRemoteInvokeConfig(
                 url, prompt, tc.toolCallId(), execution.getId(), entry.elementId(),
-                getRemoteAgentRef(entry, execution));
+                agentRef);
 
         MessageEntity job = new MessageEntity();
         job.setExecution(execution);

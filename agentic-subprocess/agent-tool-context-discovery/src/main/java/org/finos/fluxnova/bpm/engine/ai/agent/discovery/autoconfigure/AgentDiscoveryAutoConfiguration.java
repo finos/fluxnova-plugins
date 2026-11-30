@@ -10,6 +10,7 @@ import org.finos.fluxnova.bpm.engine.ai.agent.discovery.lifecycle.AgentDiscovery
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.registry.AgentContextSpecRegistry;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.registry.AgentToolCatalogueRegistry;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.AgentContextResolver;
+import org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.RemoteAgentToolEnricher;
 import org.finos.fluxnova.bpm.engine.ai.agent.registry.AgentConfigRegistry;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -51,6 +52,12 @@ public class AgentDiscoveryAutoConfiguration {
     public AgentContextSpecRegistry agentContextSpecRegistry(AgentConfigRegistry agentConfigRegistry,
                                                               AgentContextSpecBuilder extractor) {
         return new AgentContextSpecRegistry(agentConfigRegistry, extractor);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public RemoteAgentToolEnricher remoteAgentToolEnricher(AgentCardCache agentCardCache) {
+        return new RemoteAgentToolEnricher(agentCardCache);
     }
 
     @Bean

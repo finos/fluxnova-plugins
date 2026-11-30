@@ -72,6 +72,14 @@ This follows the same `{activityId}Result` convention as A2A remote agent result
 String verdict = (String) runtimeService.getVariable(processInstanceId, "agentInvestigationResult");
 ```
 
+### Remote agent tools
+
+When the LLM calls a remote A2A agent tool, the orchestrator resolves the task's `url` and `agent-ref` (EL expressions are evaluated against the scope execution) and starts an A2A invocation job against the full resolved URL.
+
+If the URL or `agent-ref` cannot be resolved (for example `${amlAgentUrl}` and the variable is not set), or the URL resolves to blank, the failure is reported to the LLM as a tool error and the turn continues. The orchestrator does not throw in that case: throwing would roll back the whole turn, including the LLM call, and the job retries would repeat that paid call before ending in an incident. The LLM receives the text `error: Cannot resolve URL or agentRef for remote agent '<id>': <reason>` as the tool result.
+
+For tools whose URL is an EL expression, the agent card name, description and skills are added to the tool description on every turn by `RemoteAgentToolEnricher` (see `agent-tool-context-discovery`).
+
 ### State variables
 
 The orchestrator stores all transient state as process-local variables on the scope execution. No external storage is required.

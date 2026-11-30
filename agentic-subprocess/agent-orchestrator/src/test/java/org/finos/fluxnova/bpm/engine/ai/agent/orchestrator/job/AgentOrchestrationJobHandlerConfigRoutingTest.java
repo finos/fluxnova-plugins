@@ -1,5 +1,6 @@
 package org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.job;
 
+import org.finos.fluxnova.bpm.engine.ProcessEngineException;
 import org.finos.fluxnova.bpm.engine.ProcessEngineServices;
 import org.finos.fluxnova.bpm.engine.RepositoryService;
 import org.finos.fluxnova.bpm.engine.RuntimeService;
@@ -19,6 +20,10 @@ import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.service.AgentTerminat
 import org.finos.fluxnova.bpm.engine.ai.agent.service.ToolInvocationService;
 import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.state.AgentStateManager;
 import org.finos.fluxnova.bpm.engine.ai.agent.registry.AgentConfigRegistry;
+import org.finos.fluxnova.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
+import org.finos.fluxnova.bpm.engine.impl.context.Context;
+import org.finos.fluxnova.bpm.engine.impl.el.Expression;
+import org.finos.fluxnova.bpm.engine.impl.el.ExpressionManager;
 import org.finos.fluxnova.bpm.engine.impl.interceptor.CommandContext;
 import org.finos.fluxnova.bpm.engine.impl.persistence.entity.ExecutionEntity;
 import org.finos.fluxnova.bpm.engine.impl.persistence.entity.JobManager;
@@ -35,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
@@ -255,6 +261,86 @@ class AgentOrchestrationJobHandlerConfigRoutingTest {
             // The failure is dispatched as a tool-completion job (not A2aRemoteInvokeJobHandler)
             assertEquals(AgentOrchestrationJobHandler.TYPE, job.getJobHandlerType(),
                     "When activity not found, failure should be routed as tool completion");
+        }
+    }
+
+    @Nested
+    @DisplayName("Unresolvable EL url / agentRef")
+    class UnresolvableExpression {
+
+        private void arrange(A2aRemoteCallConfig config, AgentToolCatalogue catalogue) {
+            stubRegistriesAndState(catalogue);
+            stubLlmReturnsRemoteAgentCall(catalogue);
+            ActivityImpl activity = mock(ActivityImpl.class);
+            when(activity.getProperty("a2aRemoteCallConfig")).thenReturn(config);
+            when(repositoryService.getProcessDefinition(PROC_DEF_ID)).thenReturn(procDefEntity);
+            when(procDefEntity.findActivity(REMOTE_AGENT_ID)).thenReturn(activity);
+        }
+
+        private AgentToolCatalogue remoteCatalogue() {
+            AgentToolEntry remoteEntry = new AgentToolEntry(
+                    REMOTE_AGENT_ID, "AML Agent", "AML investigation",
+                    Set.of(), Set.of(), AgentToolType.REMOTE_AGENT);
+            return new AgentToolCatalogue(PROC_DEF_ID, ELEMENT_ID, List.of(remoteEntry));
+        }
+
+        /** Engine context whose expression manager fails like an unset process variable. */
+        private void failingExpressions(MockedStatic<Context> ctx, String failingExpression) {
+            ProcessEngineConfigurationImpl engineConfig = mock(ProcessEngineConfigurationImpl.class);
+            ExpressionManager expressionManager = mock(ExpressionManager.class);
+            Expression expression = mock(Expression.class);
+            ctx.when(Context::getProcessEngineConfiguration).thenReturn(engineConfig);
+            when(engineConfig.getExpressionManager()).thenReturn(expressionManager);
+            when(expressionManager.createExpression(failingExpression)).thenReturn(expression);
+            when(expression.getValue(any())).thenThrow(new ProcessEngineException(
+                    "Unknown property used in expression: " + failingExpression));
+        }
+
+        @Test
+        @DisplayName("unresolvable EL url enqueues a tool failure instead of throwing")
+        void unresolvableUrl_enqueuesToolFailure() {
+            AgentToolCatalogue catalogue = remoteCatalogue();
+            arrange(new A2aRemoteCallConfig("${amlAgentUrl}", null, "AML Agent",
+                    "AML investigation", "aml-agent"), catalogue);
+
+            try (var ctx = mockStatic(Context.class)) {
+                failingExpressions(ctx, "${amlAgentUrl}");
+
+                assertDoesNotThrow(() -> handler.execute(
+                        AgentOrchestrationConfig.forEntry(), execution, commandContext, null));
+            }
+
+            ArgumentCaptor<MessageEntity> captor = ArgumentCaptor.forClass(MessageEntity.class);
+            verify(jobManager).insertAndHintJobExecutor(captor.capture());
+            MessageEntity job = captor.getValue();
+            assertEquals(AgentOrchestrationJobHandler.TYPE, job.getJobHandlerType(),
+                    "Resolution failure must be routed back to the LLM as a tool result");
+            assertTrue(job.getJobHandlerConfigurationRaw().contains("Cannot resolve URL"),
+                    "Tool failure must explain the unresolved URL");
+            // The LLM was called exactly once; the turn was not rolled back and retried.
+            verify(llmService, times(1)).call(any(), any(), any(), anyList());
+            verify(stateManager).savePendingToolCalls(runtimeService, SCOPE_EXECUTION_ID, Set.of("tc1"));
+        }
+
+        @Test
+        @DisplayName("unresolvable EL agentRef enqueues a tool failure instead of throwing")
+        void unresolvableAgentRef_enqueuesToolFailure() {
+            AgentToolCatalogue catalogue = remoteCatalogue();
+            arrange(new A2aRemoteCallConfig("http://localhost:8085/tasks/send", null, "AML Agent",
+                    "AML investigation", "${amlAgentRef}"), catalogue);
+
+            try (var ctx = mockStatic(Context.class)) {
+                failingExpressions(ctx, "${amlAgentRef}");
+
+                assertDoesNotThrow(() -> handler.execute(
+                        AgentOrchestrationConfig.forEntry(), execution, commandContext, null));
+            }
+
+            ArgumentCaptor<MessageEntity> captor = ArgumentCaptor.forClass(MessageEntity.class);
+            verify(jobManager).insertAndHintJobExecutor(captor.capture());
+            MessageEntity job = captor.getValue();
+            assertEquals(AgentOrchestrationJobHandler.TYPE, job.getJobHandlerType());
+            assertTrue(job.getJobHandlerConfigurationRaw().contains("Cannot resolve URL or agentRef"));
         }
     }
 

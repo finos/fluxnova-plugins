@@ -94,6 +94,23 @@ flowchart TD
     style D fill:#e8f5e9
 ```
 
+### Remote A2A agents and their skills
+
+An `a2a-remote` service task inside the scope is offered to the LLM as a remote-agent tool. Its tool description is the configured description (falling back to the agent card description, then the BPMN documentation) followed by the skills advertised on the agent's card:
+
+```
+Investigates AML alerts.
+Skills:
+  - AML Investigation: Performs anti-money laundering assessment of suspicious banking transactions.
+```
+
+Where the card is read depends on the task's `url` and `agent-ref`:
+
+- **Literal URL**: the card is fetched when the catalogue is built and cached with it. When `AgentCardCache` reports a changed card (or a card that was unreachable at first becomes reachable), `AgentToolCatalogueRegistry.invalidateAll()` clears the cached catalogues and they are rebuilt on next access.
+- **EL URL or `agent-ref`** (for example `url="${amlAgentUrl}"`): the value only exists per process instance, so it cannot live in the shared catalogue. `RemoteAgentToolEnricher` resolves it against the scope execution on every orchestration turn, reads the card from `AgentCardCache` under the resolved URL, and returns a per-turn copy of the catalogue. The cached catalogue is never modified. If the expression cannot be resolved or no card is available, the tool keeps its plain description.
+
+In both cases the card is looked up at `<url without /tasks/send>/.well-known/agent-card.json`; refresh, retry and stale-card behaviour are described in the `a2a-remote-call` README.
+
 ## Customisation
 
 Both catalogue building and context extraction are strategy interfaces. Register a Spring bean to override either default:
@@ -124,6 +141,8 @@ public AgentContextSpecBuilder myCustomContextSpecBuilder() {
 | `AgentToolCatalogueBuilder` | `...discovery.extract` | Strategy interface for building a tool catalogue from an `ActivityImpl` |
 | `AgentContextSpecBuilder` | `...discovery.extract` | Strategy interface for building a context spec from a BPMN element |
 | `AdHocSubProcessCatalogueBuilder` | `...discovery.extract` | Default catalogue builder; reads child activities of an ad-hoc subprocess |
+| `RemoteAgentDescriptions` | `...discovery.extract` | Shared helpers for remote-agent tool name, description and skills text, and agent card base URL derivation |
+| `RemoteAgentToolEnricher` | `...discovery.runtime` | Per-turn enrichment of remote-agent tools whose URL or `agent-ref` is an EL expression |
 | `BpmnExtensionContextSpecBuilder` | `...discovery.extract` | Default context spec builder; reads `<agent:context>` extension elements |
 | `AgentToolCatalogueRegistry` | `...discovery.registry` | Lookup and cache for tool catalogues |
 | `AgentContextSpecRegistry` | `...discovery.registry` | Lookup and cache for context specifications |

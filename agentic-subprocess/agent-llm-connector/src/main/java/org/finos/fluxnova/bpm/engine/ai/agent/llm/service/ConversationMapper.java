@@ -10,6 +10,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -77,9 +78,26 @@ class ConversationMapper {
                             new ToolResponseMessage.ToolResponse(
                                     entry.toolCallId(),
                                     "",
-                                    !entry.toolResult().containsKey("error") ? entry.toolResult().values().toString() : "error")))
+                                    toolResponseData(entry.toolResult()))))
                     .build();
         };
+    }
+
+    /**
+     * Renders a tool result as the response text sent to the model. Errors include their
+     * message (e.g. "error: Cannot resolve URL ...") so the model can explain or recover;
+     * a bare "error" gives it nothing to act on.
+     */
+    static String toolResponseData(Map<String, Object> toolResult) {
+        if (toolResult == null || toolResult.isEmpty()) {
+            return "[]";
+        }
+        if (!toolResult.containsKey("error")) {
+            return toolResult.values().toString();
+        }
+        Object error = toolResult.get("error");
+        String message = error == null ? "" : String.valueOf(error).strip();
+        return message.isEmpty() ? "error" : "error: " + message;
     }
 
     /**

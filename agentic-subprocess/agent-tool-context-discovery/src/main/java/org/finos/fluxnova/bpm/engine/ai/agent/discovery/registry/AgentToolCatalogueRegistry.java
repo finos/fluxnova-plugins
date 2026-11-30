@@ -13,9 +13,9 @@ import org.finos.fluxnova.bpm.engine.repository.ProcessDefinition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.HashMap;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Central lookup for tool catalogues associated with BPMN scope elements.
@@ -35,16 +35,24 @@ public class AgentToolCatalogueRegistry {
     /**
      * Cache keyed by processDefinitionId → toolScopeElementId → catalogue.
      * Catalogues are cached by tool scope id so multiple agent configs pointing
-     * at the same scope share one catalogue instance.
+     * at the same scope share one catalogue instance. A scope that could not be
+     * built (for example the activity does not exist) is cached as
+     * {@link Optional#empty()} so it is not rescanned on every turn.
      */
-    private final ConcurrentHashMap<String, HashMap<String, AgentToolCatalogue>> scopeCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, Optional<AgentToolCatalogue>>> scopeCache = new ConcurrentHashMap<>();
+
+    /**
+     * Bumped on every invalidation. A catalogue built while the generation changed may
+     * have used stale agent metadata, so it is returned to its caller but not cached.
+     */
+    private final AtomicLong generation = new AtomicLong();
 
     /**
      * Tracks which (processDefinitionId, agentElementId) pairs have already been resolved,
-     * so config lookups are not repeated. Maps to the resolved toolScopeElementId (or null
-     * if no config was found).
+     * so config lookups are not repeated. Maps to the resolved toolScopeElementId, or
+     * {@link Optional#empty()} if no config was found.
      */
-    private final ConcurrentHashMap<String, HashMap<String, String>> resolvedAgents = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, Optional<String>>> resolvedAgents = new ConcurrentHashMap<>();
 
     private final AgentConfigRegistry agentConfigRegistry;
     private final AgentToolCatalogueBuilder catalogueBuilder;
@@ -76,30 +84,41 @@ public class AgentToolCatalogueRegistry {
      */
     public Optional<AgentToolCatalogue> resolve(RepositoryService repositoryService, String processDefinitionId, String agentElementId) {
         // Check if this agent has already been resolved
-        String toolScopeElementId = resolvedAgents.compute(processDefinitionId, (key, value) -> {
-            HashMap<String, String> map = value != null ? value : new HashMap<>();
-            if (!map.containsKey(agentElementId)) {
-                Optional<AgentConfig> config = agentConfigRegistry.resolve(repositoryService, processDefinitionId, agentElementId);
-                map.put(agentElementId, config.map(AgentConfig::toolScopeElementId).orElse(null));
-            }
-            return map;
-        }).get(agentElementId);
+        String toolScopeElementId = resolvedAgents
+                .computeIfAbsent(processDefinitionId, k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(agentElementId, k -> agentConfigRegistry
+                        .resolve(repositoryService, processDefinitionId, agentElementId)
+                        .map(AgentConfig::toolScopeElementId))
+                .orElse(null);
 
         if (toolScopeElementId == null) {
             return Optional.empty();
         }
 
-        // Look up or build the catalogue keyed by tool scope id
-        HashMap<String, AgentToolCatalogue> resultMap = scopeCache.compute(processDefinitionId, (key, value) -> {
-            HashMap<String, AgentToolCatalogue> currentMap = value != null ? value : new HashMap<>();
-            if (!currentMap.containsKey(toolScopeElementId)) {
-                AgentToolCatalogue result = doScan(repositoryService, processDefinitionId, toolScopeElementId);
-                currentMap.put(toolScopeElementId, result);
-            }
-            return currentMap;
-        });
+        // Look up or build the catalogue keyed by tool scope id. The build (which may
+        // fetch remote agent cards over the network) deliberately runs outside any
+        // ConcurrentHashMap compute, so it never blocks other threads or invalidation
+        // and a change listener may safely call invalidateAll() while it runs.
+        // Structural misses (scope not found, definition not accessible) are cached as
+        // Optional.empty() so they are not rescanned on every turn.
+        Optional<AgentToolCatalogue> cached = scopeCache
+                .computeIfAbsent(processDefinitionId, k -> new ConcurrentHashMap<>())
+                .get(toolScopeElementId);
+        if (cached != null) {
+            return cached;
+        }
 
-        return Optional.ofNullable(resultMap.get(toolScopeElementId));
+        long generationAtStart = generation.get();
+        Optional<AgentToolCatalogue> built =
+                Optional.ofNullable(doScan(repositoryService, processDefinitionId, toolScopeElementId));
+        if (generation.get() != generationAtStart) {
+            // Invalidated while building: don't cache a possibly stale catalogue.
+            return built;
+        }
+        Optional<AgentToolCatalogue> existing = scopeCache
+                .computeIfAbsent(processDefinitionId, k -> new ConcurrentHashMap<>())
+                .putIfAbsent(toolScopeElementId, built);
+        return existing != null ? existing : built;
     }
 
     /**
@@ -125,12 +144,14 @@ public class AgentToolCatalogueRegistry {
      *   <li>process instances created after invalidation build a fresh catalogue;</li>
      *   <li>in-flight instances whose token has not yet reached the agentic subprocess
      *       also build a fresh catalogue when they arrive;</li>
-     *   <li>instances already mid-orchestration are unaffected for their current turn
-     *       (they already resolved and hold their catalogue).</li>
+     *   <li>instances already inside the agentic subprocess also pick up the change on
+     *       their next orchestration turn, because the catalogue is resolved on every
+     *       turn (a turn already in progress keeps the catalogue it resolved).</li>
      * </ul>
      */
     public void invalidateAll() {
         LOG.info("Invalidating all cached tool catalogues; they will be rebuilt on next access");
+        generation.incrementAndGet();
         scopeCache.clear();
     }
 

@@ -13,6 +13,7 @@ import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,6 +107,36 @@ class ConversationMapperTest {
         assertThat(toolResponse.getResponses()).hasSize(1);
         assertThat(toolResponse.getResponses().getFirst().id()).isEqualTo("call-1");
         assertThat(toolResponse.getResponses().getFirst().responseData()).isEqualTo("[score=720]");
+    }
+
+    @Test
+    void toSpringAi_whenToolResultIsError_sendsErrorMessageToModel() {
+        String errorText = "Cannot resolve URL or agentRef for remote agent 'amlAgent': "
+                + "Unknown property used in expression: ${amlAgentUrl}";
+        List<ConversationEntry> history = List.of(
+                ConversationEntry.user("hello"),
+                ConversationEntry.assistant("calling tool",
+                        List.of(new ToolCallRequest("call-1", "amlAgent"))),
+                ConversationEntry.tool("call-1", Map.of("error", errorText))
+        );
+
+        List<Message> messages = mapper.toSpringAi(agentConfig("sys"), new ResolvedContext(Map.of()), history);
+
+        ToolResponseMessage toolResponse = (ToolResponseMessage) messages.getLast();
+        assertThat(toolResponse.getResponses().getFirst().id()).isEqualTo("call-1");
+        assertThat(toolResponse.getResponses().getFirst().responseData()).isEqualTo("error: " + errorText);
+    }
+
+    @Test
+    void toolResponseData_rendersErrorsWithMessage_andKeepsSuccessFormat() {
+        assertThat(ConversationMapper.toolResponseData(Map.of("error", "boom"))).isEqualTo("error: boom");
+        assertThat(ConversationMapper.toolResponseData(Map.of("error", "  "))).isEqualTo("error");
+        Map<String, Object> nullError = new HashMap<>();
+        nullError.put("error", null);
+        assertThat(ConversationMapper.toolResponseData(nullError)).isEqualTo("error");
+        assertThat(ConversationMapper.toolResponseData(Map.of("status", "ok"))).isEqualTo("[ok]");
+        assertThat(ConversationMapper.toolResponseData(Map.of())).isEqualTo("[]");
+        assertThat(ConversationMapper.toolResponseData(null)).isEqualTo("[]");
     }
 
     @Test

@@ -49,6 +49,12 @@ public class AgentCardCache {
     private final Duration ttl;
     private final ConcurrentHashMap<String, CachedEntry> cache = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<AgentCardChangeListener> changeListeners = new CopyOnWriteArrayList<>();
+    /**
+     * Base URLs (mapped to their agentRef, "" when null) whose fetch failed while nothing
+     * was cached. {@link #refreshAll()} retries them so a card that becomes reachable
+     * later is picked up without a restart.
+     */
+    private final ConcurrentHashMap<String, String> failedFetches = new ConcurrentHashMap<>();
 
     /**
      * A cached agent card together with its fetch timestamp and the agentRef used
@@ -79,7 +85,8 @@ public class AgentCardCache {
     public interface AgentCardChangeListener {
         /**
          * @param baseUrl     the base URL whose agent card changed
-         * @param previous    the previously cached card (never {@code null} — only fired on change)
+         * @param previous    the previously cached card, or {@code null} when the card was
+         *                    fetched successfully for the first time after earlier failures
          * @param updated     the newly fetched card
          */
         void onAgentCardChanged(String baseUrl, AgentCard previous, AgentCard updated);
@@ -134,7 +141,13 @@ public class AgentCardCache {
             return Optional.of(entry.card());
         }
 
-        return fetchAndCache(baseUrl, agentRef);
+        Optional<AgentCard> fetched = fetchAndCache(baseUrl, agentRef);
+        if (fetched.isEmpty() && entry != null) {
+            // Re-fetch of an expired entry failed: serve the last-known-good card.
+            LOG.debug("Re-fetch failed for '{}', serving stale agent card", baseUrl);
+            return Optional.of(entry.card());
+        }
+        return fetched;
     }
 
     /**
@@ -177,6 +190,20 @@ public class AgentCardCache {
                 LOG.debug("Failed to refresh agent card for '{}', keeping stale entry", baseUrl);
             }
         }
+        // Retry URLs whose very first fetch failed; they have no cache entry, so the loop
+        // above never sees them.
+        for (Map.Entry<String, String> failed : Map.copyOf(failedFetches).entrySet()) {
+            String baseUrl = failed.getKey();
+            if (cache.containsKey(baseUrl)) {
+                failedFetches.remove(baseUrl);
+                continue;
+            }
+            String agentRef = failed.getValue().isEmpty() ? null : failed.getValue();
+            LOG.debug("Retrying previously failed agent card fetch for '{}'", baseUrl);
+            if (fetchAndCache(baseUrl, agentRef).isPresent()) {
+                refreshed++;
+            }
+        }
         if (refreshed > 0) {
             LOG.info("Refreshed {} agent card(s)", refreshed);
         }
@@ -209,6 +236,7 @@ public class AgentCardCache {
      */
     public void evictAll() {
         cache.clear();
+        failedFetches.clear();
     }
 
     /**
@@ -218,7 +246,26 @@ public class AgentCardCache {
         return cache.size();
     }
 
+    /**
+     * Fetches and caches the card, and keeps {@link #failedFetches} in sync:
+     * a failed fetch with nothing cached is remembered so the scheduler can retry it;
+     * the first success after such a failure notifies listeners (with a {@code null}
+     * previous card) so derived state built without the card is rebuilt.
+     */
     private Optional<AgentCard> fetchAndCache(String baseUrl, String agentRef) {
+        boolean hadEntry = cache.containsKey(baseUrl);
+        Optional<AgentCard> result = doFetchAndCache(baseUrl, agentRef);
+        if (result.isEmpty()) {
+            if (!hadEntry && !cache.containsKey(baseUrl)) {
+                failedFetches.put(baseUrl, agentRef == null ? "" : agentRef);
+            }
+        } else if (failedFetches.remove(baseUrl) != null && !hadEntry) {
+            notifyAgentCardChanged(baseUrl, null, result.get());
+        }
+        return result;
+    }
+
+    private Optional<AgentCard> doFetchAndCache(String baseUrl, String agentRef) {
         String url = baseUrl + AGENT_CARD_PATH;
         String responseBody;
 
