@@ -9,13 +9,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Registers A2A remote call components with the process engine.
  * <p>
  * This plugin:
  * <ul>
+ *   <li>Registers the {@code a2a-remote} service task type with the engine
+ *       ({@code ProcessEngineConfigurationImpl#getCustomServiceTaskTypes()}), so the BPMN parser
+ *       accepts {@code fluxnova:type="a2a-remote"} instead of rejecting it as an invalid type.
+ *       Types registered by other plugins are preserved.</li>
  *   <li>Registers the {@link A2aRemoteCallParseListener} as a custom post-BPMN parse listener</li>
  *   <li>Wires the {@link A2aRemoteCallActivityBehaviour} factory for
  *       {@code fluxnova:type="a2a-remote"} service tasks via the parse listener</li>
@@ -53,7 +59,14 @@ public class A2aRemoteCallPlugin implements ProcessEnginePlugin {
 
     @Override
     public void preInit(ProcessEngineConfigurationImpl processEngineConfiguration) {
-        LOG.debug("A2A - Remote Call Plugin - Registering BPMN parse listener");
+        LOG.debug("A2A - Remote Call Plugin - Registering service task type and BPMN parse listener");
+
+        Set<String> customTypes = processEngineConfiguration.getCustomServiceTaskTypes();
+        if (customTypes == null) {
+            customTypes = new HashSet<>();
+            processEngineConfiguration.setCustomServiceTaskTypes(customTypes);
+        }
+        customTypes.add(A2aRemoteCallParseListener.A2A_REMOTE_TYPE);
 
         A2aRemoteCallParseListener parseListener =
                 new A2aRemoteCallParseListener(invocationService);
