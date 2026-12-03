@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class QueryToolsPropertiesTest {
 
     @Test
-    void allServicesEnabledByDefault() {
+    void nonSensitiveServicesEnabledByDefault() {
         var props = new QueryToolsProperties();
 
         assertTrue(props.getRepository().isEnabled());
@@ -17,12 +17,18 @@ class QueryToolsPropertiesTest {
         assertTrue(props.getTask().isEnabled());
         assertTrue(props.getHistory().isEnabled());
         assertTrue(props.getExternalTask().isEnabled());
-        assertTrue(props.getAuthorization().isEnabled());
-        assertTrue(props.getFilter().isEnabled());
-        assertTrue(props.getCaseService().isEnabled());
-        assertTrue(props.getIdentity().isEnabled());
         assertTrue(props.getManagement().isEnabled());
         assertTrue(props.getXml().isEnabled());
+    }
+
+    @Test
+    void securitySensitiveServicesDisabledByDefault() {
+        var props = new QueryToolsProperties();
+
+        assertFalse(props.getAuthorization().isEnabled());
+        assertFalse(props.getFilter().isEnabled());
+        assertFalse(props.getCaseService().isEnabled());
+        assertFalse(props.getIdentity().isEnabled());
     }
 
     @Test

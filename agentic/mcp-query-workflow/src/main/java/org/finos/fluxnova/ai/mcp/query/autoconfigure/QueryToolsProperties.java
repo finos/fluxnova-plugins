@@ -18,10 +18,12 @@ public class QueryToolsProperties {
     private final ServiceToggle task = new ServiceToggle();
     private final ServiceToggle history = new ServiceToggle();
     private final ServiceToggle externalTask = new ServiceToggle();
-    private final ServiceToggle authorization = new ServiceToggle();
-    private final ServiceToggle filter = new ServiceToggle();
-    private final ServiceToggle caseService = new ServiceToggle();
-    private final ServiceToggle identity = new ServiceToggle();
+    // Off by default: security configuration, users' saved filters, CMMN (no engine authorization
+    // rules) and the user/group/tenant directory. Keep in sync with QueryMcpAutoConfiguration.
+    private final ServiceToggle authorization = new ServiceToggle(false);
+    private final ServiceToggle filter = new ServiceToggle(false);
+    private final ServiceToggle caseService = new ServiceToggle(false);
+    private final ServiceToggle identity = new ServiceToggle(false);
     private final ServiceToggle management = new ServiceToggle();
     private final ServiceToggle xml = new ServiceToggle();
 
@@ -86,9 +88,18 @@ public class QueryToolsProperties {
     public static class ServiceToggle {
 
         /**
-         * Whether this service's tools are enabled. Defaults to true.
+         * Whether this service's tools are enabled. Defaults to true, except for the
+         * authorization, filter, case-service and identity services.
          */
-        private boolean enabled = true;
+        private boolean enabled;
+
+        public ServiceToggle() {
+            this(true);
+        }
+
+        public ServiceToggle(boolean enabled) {
+            this.enabled = enabled;
+        }
 
         public boolean isEnabled() {
             return enabled;

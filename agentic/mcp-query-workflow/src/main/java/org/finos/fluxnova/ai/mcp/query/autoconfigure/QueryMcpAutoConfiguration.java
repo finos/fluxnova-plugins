@@ -24,7 +24,10 @@ import org.springframework.context.annotation.Bean;
  * <p>
  * Each tool class is registered as a bean guarded by a service-level toggle
  * (e.g. {@code fluxnova.mcp.query.tools.repository.enabled=false} disables all
- * repository query tools). All services are enabled by default.
+ * repository query tools). Services are enabled by default, except {@code authorization},
+ * {@code identity}, {@code filter} and {@code case-service}, which expose security configuration,
+ * the user/group/tenant directory, users' saved filters, or (CMMN) data with no engine authorization
+ * rules; these must be enabled explicitly with {@code ...enabled=true}.
  * <p>
  * Individual tools can also be excluded by name via
  * {@code fluxnova.mcp.query.tools.exclude=querySchemaLog,queryBatches}.
@@ -122,7 +125,7 @@ public class QueryMcpAutoConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "fluxnova.mcp.query.tools.authorization.enabled",
-            havingValue = "true", matchIfMissing = true)
+            havingValue = "true", matchIfMissing = false)
     public AuthorizationQueryMcpTools authorizationQueryMcpTools(
             AuthorizationService authorizationService,
             @Value("${fluxnova.mcp.query.max-results:200}") int defaultMaxResults) {
@@ -132,7 +135,7 @@ public class QueryMcpAutoConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "fluxnova.mcp.query.tools.filter.enabled",
-            havingValue = "true", matchIfMissing = true)
+            havingValue = "true", matchIfMissing = false)
     public FilterQueryMcpTools filterQueryMcpTools(
             FilterService filterService,
             @Value("${fluxnova.mcp.query.max-results:200}") int defaultMaxResults) {
@@ -142,7 +145,7 @@ public class QueryMcpAutoConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "fluxnova.mcp.query.tools.case-service.enabled",
-            havingValue = "true", matchIfMissing = true)
+            havingValue = "true", matchIfMissing = false)
     public CaseQueryMcpTools caseQueryMcpTools(
             CaseService caseService,
             @Value("${fluxnova.mcp.query.max-results:200}") int defaultMaxResults) {
@@ -152,7 +155,7 @@ public class QueryMcpAutoConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "fluxnova.mcp.query.tools.identity.enabled",
-            havingValue = "true", matchIfMissing = true)
+            havingValue = "true", matchIfMissing = false)
     public IdentityQueryMcpTools identityQueryMcpTools(
             IdentityService identityService,
             @Value("${fluxnova.mcp.query.max-results:200}") int defaultMaxResults) {
