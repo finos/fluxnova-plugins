@@ -21,11 +21,22 @@ public class RuntimeQueryMcpTools {
 
     private final RuntimeService runtimeService;
     private final int defaultMaxResults;
+    private final boolean variableValuesEnabled;
 
+    /**
+     * @param variableValuesEnabled whether variable values are included in results; when false the value is
+     *                              left out (and flagged as omitted) but the variable metadata is returned
+     */
     public RuntimeQueryMcpTools(RuntimeService runtimeService,
-            int defaultMaxResults) {
+            int defaultMaxResults,
+            boolean variableValuesEnabled) {
         this.runtimeService = runtimeService;
         this.defaultMaxResults = defaultMaxResults;
+        this.variableValuesEnabled = variableValuesEnabled;
+    }
+
+    public boolean isVariableValuesEnabled() {
+        return variableValuesEnabled;
     }
 
     // ---- Process Instance Query ----
@@ -102,10 +113,14 @@ public class RuntimeQueryMcpTools {
 
         // Disable binary fetching by default to avoid loading large blobs
         query.disableBinaryFetching();
+        if (!variableValuesEnabled) {
+            // Values are not returned, so do not deserialize them either
+            query.disableCustomObjectDeserialization();
+        }
 
         int limit = maxResults != null ? Math.min(maxResults, defaultMaxResults) : defaultMaxResults;
         List<VariableInstanceResultDto> resultDtos = query.listPage(0, limit).stream()
-                .map(VariableInstanceResultDto::fromVariableInstance)
+                .map(v -> VariableInstanceResultDto.fromVariableInstance(v, variableValuesEnabled))
                 .toList();
 
         LOG.info("Variable instance query returned {} results", resultDtos.size());

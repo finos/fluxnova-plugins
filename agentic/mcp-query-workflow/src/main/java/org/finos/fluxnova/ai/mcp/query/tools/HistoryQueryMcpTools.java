@@ -13,12 +13,23 @@ public class HistoryQueryMcpTools {
 
     private final HistoryService historyService;
     private final int defaultMaxResults;
+    private final boolean variableValuesEnabled;
 
+    /**
+     * @param variableValuesEnabled whether variable values (historic variable values, decision collect results)
+     *                              are included in results; when false they are left out and flagged as omitted
+     */
     public HistoryQueryMcpTools(
             HistoryService historyService,
-            int defaultMaxResults) {
+            int defaultMaxResults,
+            boolean variableValuesEnabled) {
         this.historyService = historyService;
         this.defaultMaxResults = defaultMaxResults;
+        this.variableValuesEnabled = variableValuesEnabled;
+    }
+
+    public boolean isVariableValuesEnabled() {
+        return variableValuesEnabled;
     }
     public List<HistoricProcessInstanceResultDto> queryHistoricProcessInstances(
                     HistoricProcessInstanceQueryDto queryDto,
@@ -69,9 +80,14 @@ public class HistoryQueryMcpTools {
                     Integer maxResults) {
         var q = historyService.createHistoricVariableInstanceQuery();
         if (queryDto != null) queryDto.toQuery(q);
+        if (!variableValuesEnabled) {
+            // Values are not returned, so do not fetch or deserialize them either
+            q.disableBinaryFetching();
+            q.disableCustomObjectDeserialization();
+        }
         int limit = maxResults != null ? Math.min(maxResults, defaultMaxResults) : defaultMaxResults;
         return q.listPage(0, limit).stream()
-                .map(HistoricVariableInstanceResultDto::fromHistoricVariableInstance)
+                .map(v -> HistoricVariableInstanceResultDto.fromHistoricVariableInstance(v, variableValuesEnabled))
                 .toList();
     }
     public List<UserOperationLogEntryResultDto> queryUserOperationLog(
@@ -131,7 +147,7 @@ public class HistoryQueryMcpTools {
         if (queryDto != null) queryDto.toQuery(q);
         int limit = maxResults != null ? Math.min(maxResults, defaultMaxResults) : defaultMaxResults;
         return q.listPage(0, limit).stream()
-                .map(HistoricDecisionInstanceResultDto::fromHistoricDecisionInstance)
+                .map(d -> HistoricDecisionInstanceResultDto.fromHistoricDecisionInstance(d, variableValuesEnabled))
                 .toList();
     }
     public List<HistoricJobLogResultDto> queryHistoricJobLog(

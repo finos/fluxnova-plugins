@@ -29,6 +29,9 @@ import org.springframework.context.annotation.Bean;
  * the user/group/tenant directory, users' saved filters, or (CMMN) data with no engine authorization
  * rules; these must be enabled explicitly with {@code ...enabled=true}.
  * <p>
+ * Variable values (and DMN collect results) are left out of results unless
+ * {@code fluxnova.mcp.query.variable-values.enabled=true}.
+ * <p>
  * Individual tools can also be excluded by name via
  * {@code fluxnova.mcp.query.tools.exclude=querySchemaLog,queryBatches}.
  * <p>
@@ -88,9 +91,10 @@ public class QueryMcpAutoConfiguration {
             havingValue = "true", matchIfMissing = true)
     public RuntimeQueryMcpTools runtimeQueryMcpTools(
             RuntimeService runtimeService,
-            @Value("${fluxnova.mcp.query.max-results:200}") int defaultMaxResults) {
+            @Value("${fluxnova.mcp.query.max-results:200}") int defaultMaxResults,
+            @Value("${fluxnova.mcp.query.variable-values.enabled:false}") boolean variableValuesEnabled) {
         log.debug("MCP - Auto-configuring RuntimeQueryMcpTools bean");
-        return new RuntimeQueryMcpTools(runtimeService, defaultMaxResults);
+        return new RuntimeQueryMcpTools(runtimeService, defaultMaxResults, variableValuesEnabled);
     }
 
     @Bean
@@ -108,9 +112,10 @@ public class QueryMcpAutoConfiguration {
             havingValue = "true", matchIfMissing = true)
     public HistoryQueryMcpTools historyQueryMcpTools(
             HistoryService historyService,
-            @Value("${fluxnova.mcp.query.max-results:200}") int defaultMaxResults) {
+            @Value("${fluxnova.mcp.query.max-results:200}") int defaultMaxResults,
+            @Value("${fluxnova.mcp.query.variable-values.enabled:false}") boolean variableValuesEnabled) {
         log.debug("MCP - Auto-configuring HistoryQueryMcpTools bean");
-        return new HistoryQueryMcpTools(historyService, defaultMaxResults);
+        return new HistoryQueryMcpTools(historyService, defaultMaxResults, variableValuesEnabled);
     }
 
     @Bean

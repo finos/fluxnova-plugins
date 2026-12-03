@@ -25,14 +25,18 @@ public record HistoricDecisionInstanceResultDto(
         @Schema(description = "The id of the activity that triggered the decision.") String activityId,
         @Schema(description = "The id of the activity instance that triggered the decision.") String activityInstanceId,
         @Schema(description = "The id of the user who evaluated the decision.") String userId,
-        @Schema(description = "The result of the collect operation for decisions using a collect hit policy.") Double collectResultValue,
+        @Schema(description = "The result of the collect operation for decisions using a collect hit policy. "
+                + "Null when valueOmitted is true.") Double collectResultValue,
+        @Schema(description = "True if collectResultValue was left out because the server does not expose "
+                + "variable values; the value is then unknown, not null.") boolean valueOmitted,
         @Schema(description = "The id of the root decision instance.") String rootDecisionInstanceId,
         @Schema(description = "The id of the root process instance.") String rootProcessInstanceId,
         @Schema(description = "The id of the decision requirements definition.") String decisionRequirementsDefinitionId,
         @Schema(description = "The key of the decision requirements definition.") String decisionRequirementsDefinitionKey,
         @Schema(description = "The id of the tenant.") String tenantId
 ) {
-    public static HistoricDecisionInstanceResultDto fromHistoricDecisionInstance(HistoricDecisionInstance historicDecisionInstance) {
+    public static HistoricDecisionInstanceResultDto fromHistoricDecisionInstance(
+            HistoricDecisionInstance historicDecisionInstance, boolean includeValue) {
         return new HistoricDecisionInstanceResultDto(
                 historicDecisionInstance.getId(),
                 historicDecisionInstance.getDecisionDefinitionId(),
@@ -49,7 +53,8 @@ public record HistoricDecisionInstanceResultDto(
                 historicDecisionInstance.getActivityId(),
                 historicDecisionInstance.getActivityInstanceId(),
                 historicDecisionInstance.getUserId(),
-                historicDecisionInstance.getCollectResultValue(),
+                includeValue ? historicDecisionInstance.getCollectResultValue() : null,
+                !includeValue,
                 historicDecisionInstance.getRootDecisionInstanceId(),
                 historicDecisionInstance.getRootProcessInstanceId(),
                 historicDecisionInstance.getDecisionRequirementsDefinitionId(),

@@ -20,6 +20,8 @@ runtime data.
     - **Per-tool exclusion** — e.g. `fluxnova.mcp.query.tools.exclude=querySchemaLog` removes individual tools.
     - **Result limit** — `fluxnova.mcp.query.max-results` caps the number of results any single tool call can return (
       default 200).
+    - **Variable values** — `fluxnova.mcp.query.variable-values.enabled` (default `false`) controls whether variable
+      values are included in results.
 
 2. **Tool call** — the client sends a JSON-RPC `tools/call` request with the tool name and its arguments: an optional
    `queryDto` object containing filter criteria and an optional `maxResults` integer. The `queryDto` is deserialized
@@ -44,7 +46,7 @@ The extension ships tool components covering twelve engine services:
 | `queryExecutions`         | Inspect execution paths within process instances, including those waiting for signals or messages.          |
 | `queryIncidents`          | Diagnose process execution failures such as failed jobs or failed external tasks.                           |
 | `queryEventSubscriptions` | Find which process instances are waiting for specific message, signal, compensation, or conditional events. |
-| `queryVariableInstances`  | Inspect the current values of process variables across instances, executions, or tasks.                     |
+| `queryVariableInstances`  | Inspect process variables across instances, executions, or tasks (values only if enabled, see below).       |
 
 #### RepositoryService (`RepositoryQueryMcpTools`)
 
@@ -196,11 +198,14 @@ application context.
 
 - Tool calls currently run without an authenticated engine user. Engine authorization, tenant isolation and
   restricted-variable permissions (`READ_RESTRICTED` / `READ_HISTORY_RESTRICTED`) are therefore **not** applied: a
-  client that can reach the MCP endpoint can read everything the enabled tools expose, including variable values
-  (restricted variables included).
+  client that can reach the MCP endpoint can read everything the enabled tools expose.
 - Only expose the MCP endpoint to trusted clients and networks, and secure it at the network or gateway level.
 - Tool results are passed to the LLM, and therefore to its provider. Enable only the tools whose data you are willing
   to share with it.
+- Variable values are left out of results by default. Setting `fluxnova.mcp.query.variable-values.enabled=true`
+  returns them, restricted variables included. The switch limits what data leaves the engine; it is not an
+  authorization check and does not replace one. Variable names, types and ids are always returned, and other results
+  can still carry business data (for example business keys, task names, incident and error messages).
 - Tools always query the default process engine; there is no per-engine scoping.
 - Authenticated access is planned: [finos/fluxnova-plugins#43](https://github.com/finos/fluxnova-plugins/issues/43).
 
@@ -213,6 +218,7 @@ The extension supports the following application properties:
 | Property                         | Default | Description                                                                                                                                                                  |
 |----------------------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `fluxnova.mcp.query.max-results` | `200`   | Maximum number of results any tool call can return. Individual tool calls may request fewer via the `maxResults` tool argument, but this value acts as an absolute ceiling. |
+| `fluxnova.mcp.query.variable-values.enabled` | `false` | Include variable values in results. When `false`, `queryVariableInstances` and `queryHistoricVariableInstances` return each variable's metadata (name, type, ids) with `value` null and `valueOmitted: true`, and `queryHistoricDecisionInstances` leaves out `collectResultValue` in the same way. See [Security](#security). |
 
 ### Service-Level Toggles
 

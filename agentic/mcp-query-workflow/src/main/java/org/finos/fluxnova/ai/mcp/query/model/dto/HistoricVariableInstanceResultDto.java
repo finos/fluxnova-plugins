@@ -13,7 +13,10 @@ public record HistoricVariableInstanceResultDto(
         @Schema(description = "The id of the historic variable instance.") String id,
         @Schema(description = "The name of the variable.") String name,
         @Schema(description = "The type name of the variable.") String typeName,
-        @Schema(description = "The value of the variable serialized as a string.") String value,
+        @Schema(description = "The value of the variable serialized as a string. "
+                + "Null when valueOmitted is true.") String value,
+        @Schema(description = "True if the value was left out because the server does not expose variable values; "
+                + "the value is then unknown, not null.") boolean valueOmitted,
         @Schema(description = "The key of the process definition.") String processDefinitionKey,
         @Schema(description = "The id of the process definition.") String processDefinitionId,
         @Schema(description = "The id of the root process instance.") String rootProcessInstanceId,
@@ -31,12 +34,15 @@ public record HistoricVariableInstanceResultDto(
         @Schema(description = "The time the variable was created.") Date createTime,
         @Schema(description = "The time this historic variable instance will be removed.") Date removalTime
 ) {
-    public static HistoricVariableInstanceResultDto fromHistoricVariableInstance(HistoricVariableInstance historicVariableInstance) {
+    public static HistoricVariableInstanceResultDto fromHistoricVariableInstance(
+            HistoricVariableInstance historicVariableInstance, boolean includeValue) {
+        Object rawValue = includeValue ? historicVariableInstance.getValue() : null;
         return new HistoricVariableInstanceResultDto(
                 historicVariableInstance.getId(),
                 historicVariableInstance.getName(),
                 historicVariableInstance.getTypeName(),
-                historicVariableInstance.getValue() != null ? String.valueOf(historicVariableInstance.getValue()) : null,
+                rawValue != null ? String.valueOf(rawValue) : null,
+                !includeValue,
                 historicVariableInstance.getProcessDefinitionKey(),
                 historicVariableInstance.getProcessDefinitionId(),
                 historicVariableInstance.getRootProcessInstanceId(),

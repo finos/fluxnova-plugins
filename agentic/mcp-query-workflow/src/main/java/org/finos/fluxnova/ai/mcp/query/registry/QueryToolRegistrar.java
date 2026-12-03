@@ -81,7 +81,7 @@ public class QueryToolRegistrar {
                 EventSubscriptionQueryDto.class);
 
         registerQueryTool("queryVariableInstances", tools::queryVariableInstances,
-                "Query variable instances in the process engine. Returns a list of variable instances matching the given filter criteria. Variables store data associated with process instances, executions, tasks, or case instances. Each variable has a name, type, and value. Use this tool to inspect the current state of process data across running or completed activities. All filter parameters are optional.",
+                "Query variable instances in the process engine. Returns a list of variable instances matching the given filter criteria. Variables store data associated with process instances, executions, tasks, or case instances. Each variable has a name, type, and value. Use this tool to inspect the current state of process data across running or completed activities. All filter parameters are optional. If the server does not expose variable values, value is null and valueOmitted is true: the value is then unknown, not null.",
                 VariableInstanceQueryDto.class);
     }
 
@@ -109,7 +109,7 @@ public class QueryToolRegistrar {
                 HistoricDetailQueryDto.class);
 
         registerQueryTool("queryHistoricVariableInstances", tools::queryHistoricVariableInstances,
-                "Query historic variable instances using the criteria provided in the query DTO. Returns a list of historic variable instances that match the specified filters.",
+                "Query historic variable instances using the criteria provided in the query DTO. Returns a list of historic variable instances that match the specified filters. If the server does not expose variable values, value is null and valueOmitted is true: the value is then unknown, not null.",
                 HistoricVariableInstanceQueryDto.class);
 
         registerQueryTool("queryUserOperationLog", tools::queryUserOperationLog,

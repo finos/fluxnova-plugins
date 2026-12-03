@@ -43,7 +43,7 @@ class HistoryQueryMcpToolsTest {
 
     @BeforeEach
     void setUp() {
-        tools = new HistoryQueryMcpTools(historyService, DEFAULT_MAX);
+        tools = new HistoryQueryMcpTools(historyService, DEFAULT_MAX, true);
     }
 
     // -------------------------------------------------------------------------
@@ -600,9 +600,36 @@ class HistoryQueryMcpToolsTest {
             assertEquals("myVar", r.name());
             assertEquals("String", r.typeName());
             assertEquals("hello", r.value());
+            assertFalse(r.valueOmitted());
             assertEquals("pi-1", r.processInstanceId());
             assertEquals("t1", r.tenantId());
             assertEquals(createTime, r.createTime());
+            verify(query, never()).disableCustomObjectDeserialization();
+        }
+
+        @Test
+        void valuesDisabled_omitsValueButKeepsMetadata() {
+            var toolsWithoutValues = new HistoryQueryMcpTools(historyService, DEFAULT_MAX, false);
+            HistoricVariableInstance hvi = mock(HistoricVariableInstance.class);
+            when(hvi.getId()).thenReturn("var-1");
+            when(hvi.getName()).thenReturn("myVar");
+            when(hvi.getTypeName()).thenReturn("String");
+            when(hvi.getProcessInstanceId()).thenReturn("pi-1");
+            when(query.listPage(0, DEFAULT_MAX)).thenReturn(List.of(hvi));
+
+            List<HistoricVariableInstanceResultDto> result = toolsWithoutValues
+                    .queryHistoricVariableInstances(empty(HistoricVariableInstanceQueryDto.class), null);
+
+            assertEquals(1, result.size());
+            HistoricVariableInstanceResultDto r = result.getFirst();
+            assertNull(r.value());
+            assertTrue(r.valueOmitted());
+            assertEquals("var-1", r.id());
+            assertEquals("myVar", r.name());
+            assertEquals("String", r.typeName());
+            assertEquals("pi-1", r.processInstanceId());
+            verify(hvi, never()).getValue();
+            verify(query).disableCustomObjectDeserialization();
         }
     }
 
@@ -1263,6 +1290,37 @@ class HistoryQueryMcpToolsTest {
             assertEquals(evaluationTime, r.evaluationTime());
             assertEquals("pi-1", r.processInstanceId());
             assertEquals("t1", r.tenantId());
+        }
+
+        @Test
+        void resultMapping_valuesEnabled_includesCollectResultValue() {
+            HistoricDecisionInstance hdi = mock(HistoricDecisionInstance.class);
+            when(hdi.getCollectResultValue()).thenReturn(42.0);
+            when(query.listPage(0, DEFAULT_MAX)).thenReturn(List.of(hdi));
+
+            HistoricDecisionInstanceResultDto r =
+                    tools.queryHistoricDecisionInstances(empty(HistoricDecisionInstanceQueryDto.class), null).getFirst();
+
+            assertEquals(42.0, r.collectResultValue());
+            assertFalse(r.valueOmitted());
+        }
+
+        @Test
+        void valuesDisabled_omitsCollectResultValueButKeepsMetadata() {
+            var toolsWithoutValues = new HistoryQueryMcpTools(historyService, DEFAULT_MAX, false);
+            HistoricDecisionInstance hdi = mock(HistoricDecisionInstance.class);
+            when(hdi.getId()).thenReturn("ddi-1");
+            when(hdi.getDecisionDefinitionKey()).thenReturn("myDecision");
+            when(query.listPage(0, DEFAULT_MAX)).thenReturn(List.of(hdi));
+
+            HistoricDecisionInstanceResultDto r = toolsWithoutValues
+                    .queryHistoricDecisionInstances(empty(HistoricDecisionInstanceQueryDto.class), null).getFirst();
+
+            assertNull(r.collectResultValue());
+            assertTrue(r.valueOmitted());
+            assertEquals("ddi-1", r.id());
+            assertEquals("myDecision", r.decisionDefinitionKey());
+            verify(hdi, never()).getCollectResultValue();
         }
     }
 

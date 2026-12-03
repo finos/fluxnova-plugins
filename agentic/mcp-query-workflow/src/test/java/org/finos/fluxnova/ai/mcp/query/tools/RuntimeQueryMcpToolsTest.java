@@ -41,7 +41,7 @@ class RuntimeQueryMcpToolsTest {
 
     @BeforeEach
     void setUp() {
-        tools = new RuntimeQueryMcpTools(runtimeService, 200);
+        tools = new RuntimeQueryMcpTools(runtimeService, 200, true);
     }
 
     // ========================================================================
@@ -522,8 +522,35 @@ class RuntimeQueryMcpToolsTest {
             assertEquals("var-1", result.getFirst().id());
             assertEquals("orderId", result.getFirst().name());
             assertEquals("ORD-123", result.getFirst().value());
+            assertFalse(result.getFirst().valueOmitted());
             assertEquals("string", result.getFirst().typeName());
             assertEquals("pi-1", result.getFirst().processInstanceId());
+            verify(query, never()).disableCustomObjectDeserialization();
+        }
+
+        @Test
+        void valuesDisabled_omitsValueButKeepsMetadata() {
+            var toolsWithoutValues = new RuntimeQueryMcpTools(runtimeService, 200, false);
+            VariableInstance var = mock(VariableInstance.class);
+            when(var.getId()).thenReturn("var-1");
+            when(var.getName()).thenReturn("orderId");
+            when(var.getTypeName()).thenReturn("string");
+            when(var.getProcessInstanceId()).thenReturn("pi-1");
+            when(query.listPage(anyInt(), anyInt())).thenReturn(List.of(var));
+
+            List<VariableInstanceResultDto> result =
+                    toolsWithoutValues.queryVariableInstances(empty(VariableInstanceQueryDto.class), null);
+
+            assertEquals(1, result.size());
+            VariableInstanceResultDto r = result.getFirst();
+            assertNull(r.value());
+            assertTrue(r.valueOmitted());
+            assertEquals("var-1", r.id());
+            assertEquals("orderId", r.name());
+            assertEquals("string", r.typeName());
+            assertEquals("pi-1", r.processInstanceId());
+            verify(var, never()).getValue();
+            verify(query).disableCustomObjectDeserialization();
         }
 
         @Test

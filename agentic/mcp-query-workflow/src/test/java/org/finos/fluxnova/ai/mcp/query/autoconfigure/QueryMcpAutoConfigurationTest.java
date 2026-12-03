@@ -75,6 +75,23 @@ class QueryMcpAutoConfigurationTest {
     }
 
     @Test
+    void variableValuesOmittedByDefault() {
+        runner.run(context -> {
+            assertThat(context.getBean(RuntimeQueryMcpTools.class).isVariableValuesEnabled()).isFalse();
+            assertThat(context.getBean(HistoryQueryMcpTools.class).isVariableValuesEnabled()).isFalse();
+        });
+    }
+
+    @Test
+    void variableValuesCanBeEnabled() {
+        runner.withPropertyValues("fluxnova.mcp.query.variable-values.enabled=true")
+                .run(context -> {
+                    assertThat(context.getBean(RuntimeQueryMcpTools.class).isVariableValuesEnabled()).isTrue();
+                    assertThat(context.getBean(HistoryQueryMcpTools.class).isVariableValuesEnabled()).isTrue();
+                });
+    }
+
+    @Test
     void defaultOnServiceCanBeDisabled() {
         runner.withPropertyValues("fluxnova.mcp.query.tools.history.enabled=false")
                 .run(context -> {
