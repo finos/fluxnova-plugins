@@ -16,6 +16,7 @@ runtime data.
 1. **MCP Client** (an LLM agent) discovers available tools via the MCP `tools/list` endpoint.
    The set of tools exposed is controlled by configuration (see [Configuration](#configuration)):
     - **Service-level toggles** — e.g. `fluxnova.mcp.query.tools.history.enabled=false` disables all history tools.
+      The authorization, identity, filter and case-service tools are off unless explicitly enabled.
     - **Per-tool exclusion** — e.g. `fluxnova.mcp.query.tools.exclude=querySchemaLog` removes individual tools.
     - **Result limit** — `fluxnova.mcp.query.max-results` caps the number of results any single tool call can return (
       default 200).
@@ -191,6 +192,18 @@ application context.
       configured maximum.
     - Maps the engine entity results into lightweight result DTOs, which the MCP server serializes to JSON.
 
+## Security
+
+- Tool calls currently run without an authenticated engine user. Engine authorization, tenant isolation and
+  restricted-variable permissions (`READ_RESTRICTED` / `READ_HISTORY_RESTRICTED`) are therefore **not** applied: a
+  client that can reach the MCP endpoint can read everything the enabled tools expose, including variable values
+  (restricted variables included).
+- Only expose the MCP endpoint to trusted clients and networks, and secure it at the network or gateway level.
+- Tool results are passed to the LLM, and therefore to its provider. Enable only the tools whose data you are willing
+  to share with it.
+- Tools always query the default process engine; there is no per-engine scoping.
+- Authenticated access is planned: [finos/fluxnova-plugins#43](https://github.com/finos/fluxnova-plugins/issues/43).
+
 ## Configuration
 
 The extension supports the following application properties:
@@ -203,7 +216,10 @@ The extension supports the following application properties:
 
 ### Service-Level Toggles
 
-Each engine service's tools can be enabled or disabled as a group. All services are enabled by default.
+Each engine service's tools can be enabled or disabled as a group. Most services are enabled by default. The
+authorization, identity, filter and case-service tools are disabled by default and must be enabled explicitly: they
+expose the engine's security configuration, the user/group/tenant directory and users' saved filters, and CMMN data
+has no engine authorization rules.
 
 | Property                                         | Default | Description                       |
 |--------------------------------------------------|---------|-----------------------------------|
@@ -212,10 +228,10 @@ Each engine service's tools can be enabled or disabled as a group. All services 
 | `fluxnova.mcp.query.tools.task.enabled`          | `true`  | Enable TaskService tools          |
 | `fluxnova.mcp.query.tools.history.enabled`       | `true`  | Enable HistoryService tools       |
 | `fluxnova.mcp.query.tools.external-task.enabled` | `true`  | Enable ExternalTaskService tools  |
-| `fluxnova.mcp.query.tools.authorization.enabled` | `true`  | Enable AuthorizationService tools |
-| `fluxnova.mcp.query.tools.filter.enabled`        | `true`  | Enable FilterService tools        |
-| `fluxnova.mcp.query.tools.case-service.enabled`  | `true`  | Enable CaseService tools          |
-| `fluxnova.mcp.query.tools.identity.enabled`      | `true`  | Enable IdentityService tools      |
+| `fluxnova.mcp.query.tools.authorization.enabled` | `false` | Enable AuthorizationService tools |
+| `fluxnova.mcp.query.tools.filter.enabled`        | `false` | Enable FilterService tools        |
+| `fluxnova.mcp.query.tools.case-service.enabled`  | `false` | Enable CaseService tools          |
+| `fluxnova.mcp.query.tools.identity.enabled`      | `false` | Enable IdentityService tools      |
 | `fluxnova.mcp.query.tools.management.enabled`    | `true`  | Enable ManagementService tools    |
 | `fluxnova.mcp.query.tools.xml.enabled`           | `true`  | Enable XML model retrieval tools  |
 
@@ -235,23 +251,26 @@ Disable all history tools:
 fluxnova.mcp.query.tools.history.enabled=false
 ```
 
-Keep all services enabled but exclude specific tools:
+Keep the default services enabled but exclude specific tools:
 
 ```properties
 fluxnova.mcp.query.tools.exclude=querySchemaLog,queryHistoricBatches
 ```
 
-Only expose runtime and task tools:
+Only expose runtime and task tools (the authorization, identity, filter and case-service tools are already off):
 
 ```properties
 fluxnova.mcp.query.tools.repository.enabled=false
 fluxnova.mcp.query.tools.history.enabled=false
 fluxnova.mcp.query.tools.external-task.enabled=false
-fluxnova.mcp.query.tools.authorization.enabled=false
-fluxnova.mcp.query.tools.filter.enabled=false
-fluxnova.mcp.query.tools.case-service.enabled=false
-fluxnova.mcp.query.tools.identity.enabled=false
 fluxnova.mcp.query.tools.management.enabled=false
+fluxnova.mcp.query.tools.xml.enabled=false
+```
+
+Also expose the identity tools:
+
+```properties
+fluxnova.mcp.query.tools.identity.enabled=true
 ```
 
 ## Usage Examples
