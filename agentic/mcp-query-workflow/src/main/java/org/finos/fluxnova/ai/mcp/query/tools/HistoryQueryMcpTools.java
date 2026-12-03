@@ -70,6 +70,9 @@ public class HistoryQueryMcpTools {
         var q = queryDto != null
                 ? queryDto.toQuery(historyService)
                 : historyService.createHistoricDetailQuery();
+        // HistoricDetailResultDto never maps the value, so do not fetch or deserialize it
+        q.disableBinaryFetching();
+        q.disableCustomObjectDeserialization();
         int limit = maxResults != null ? Math.min(maxResults, defaultMaxResults) : defaultMaxResults;
         return q.listPage(0, limit).stream()
                 .map(HistoricDetailResultDto::fromHistoricDetail)

@@ -423,6 +423,27 @@ class HistoryQueryMcpToolsTest {
         }
 
         @Test
+        void neverFetchesOrDeserializesValues_withDto() {
+            when(query.listPage(0, DEFAULT_MAX)).thenReturn(Collections.emptyList());
+
+            tools.queryHistoricDetails(empty(HistoricDetailQueryDto.class), null);
+
+            // The result DTO never maps the value, so the engine must not load it
+            verify(query).disableBinaryFetching();
+            verify(query).disableCustomObjectDeserialization();
+        }
+
+        @Test
+        void neverFetchesOrDeserializesValues_withoutDto() {
+            when(query.listPage(0, DEFAULT_MAX)).thenReturn(Collections.emptyList());
+
+            tools.queryHistoricDetails(null, null);
+
+            verify(query).disableBinaryFetching();
+            verify(query).disableCustomObjectDeserialization();
+        }
+
+        @Test
         void allFiltersApplied() {
             when(query.listPage(0, DEFAULT_MAX)).thenReturn(Collections.emptyList());
 
@@ -629,6 +650,7 @@ class HistoryQueryMcpToolsTest {
             assertEquals("String", r.typeName());
             assertEquals("pi-1", r.processInstanceId());
             verify(hvi, never()).getValue();
+            verify(query).disableBinaryFetching();
             verify(query).disableCustomObjectDeserialization();
         }
     }
