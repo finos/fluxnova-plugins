@@ -2,6 +2,7 @@ package org.finos.fluxnova.ai.mcp.query.registry;
 
 import io.modelcontextprotocol.spec.McpSchema.JsonSchema;
 import org.finos.fluxnova.ai.mcp.query.model.query.FilterQueryDto;
+import org.finos.fluxnova.ai.mcp.query.model.query.HistoricDecisionInstanceQueryDto;
 import org.finos.fluxnova.ai.mcp.query.model.query.TaskQueryDto;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +39,19 @@ class QueryToolSchemaGeneratorTest {
         assertTrue(properties.containsKey("name"));
         assertTrue(properties.containsKey("nameLike"));
         assertTrue(properties.containsKey("owner"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void decisionInstanceQueryDoesNotOfferInputsOrOutputs() {
+        // The result DTO never maps decision inputs/outputs, so asking the engine to load them is pointless
+        JsonSchema schema = QueryToolSchemaGenerator.generateQueryToolSchema(HistoricDecisionInstanceQueryDto.class);
+
+        Map<String, Object> queryDtoSchema = (Map<String, Object>) schema.properties().get("queryDto");
+        Map<String, Object> properties = (Map<String, Object>) queryDtoSchema.get("properties");
+        assertTrue(properties.containsKey("decisionInstanceId"));
+        assertFalse(properties.containsKey("includeInputs"));
+        assertFalse(properties.containsKey("includeOutputs"));
     }
 
     @Test

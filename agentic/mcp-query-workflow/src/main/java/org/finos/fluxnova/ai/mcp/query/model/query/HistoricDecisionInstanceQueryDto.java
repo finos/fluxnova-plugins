@@ -30,8 +30,6 @@ public record HistoricDecisionInstanceQueryDto(
         @Schema(description = "Only return instances evaluated before this date.") Date evaluatedBefore,
         @Schema(description = "Only return instances evaluated after this date.") Date evaluatedAfter,
         @Schema(description = "Filter by the id of the user who evaluated the decision.") String userId,
-        @Schema(description = "If true, inputs are included in the results.") Boolean includeInputs,
-        @Schema(description = "If true, outputs are included in the results.") Boolean includeOutputs,
         @Schema(description = "Filter by the id of the root decision instance.") String rootDecisionInstanceId,
         @Schema(description = "If true, only root decision instances are returned.") Boolean rootDecisionInstancesOnly,
         @Schema(description = "Filter by a list of tenant ids.") List<String> tenantIdIn,
@@ -63,8 +61,6 @@ public record HistoricDecisionInstanceQueryDto(
         if (evaluatedBefore != null) query.evaluatedBefore(evaluatedBefore);
         if (evaluatedAfter != null) query.evaluatedAfter(evaluatedAfter);
         if (userId != null) query.userId(userId);
-        if (Boolean.TRUE.equals(includeInputs)) query.includeInputs();
-        if (Boolean.TRUE.equals(includeOutputs)) query.includeOutputs();
         if (rootDecisionInstanceId != null) query.rootDecisionInstanceId(rootDecisionInstanceId);
         if (Boolean.TRUE.equals(rootDecisionInstancesOnly)) query.rootDecisionInstancesOnly();
         if (tenantIdIn != null && !tenantIdIn.isEmpty())

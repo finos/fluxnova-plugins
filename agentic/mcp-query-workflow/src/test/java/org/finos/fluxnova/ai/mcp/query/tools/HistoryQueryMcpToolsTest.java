@@ -1236,7 +1236,7 @@ class HistoryQueryMcpToolsTest {
                     "myCase", "cd-1", "ci-1",
                     List.of("serviceTask1"), List.of("ai-1"),
                     evaluatedBefore, null,
-                    "user1", true, true,
+                    "user1",
                     "root-ddi-1", true,
                     List.of("t1"), true, null
             );
@@ -1261,8 +1261,8 @@ class HistoryQueryMcpToolsTest {
             verify(query).activityInstanceIdIn("ai-1");
             verify(query).evaluatedBefore(evaluatedBefore);
             verify(query).userId("user1");
-            verify(query).includeInputs();
-            verify(query).includeOutputs();
+            verify(query, never()).includeInputs();
+            verify(query, never()).includeOutputs();
             verify(query).rootDecisionInstanceId("root-ddi-1");
             verify(query).rootDecisionInstancesOnly();
             verify(query).tenantIdIn("t1");
@@ -1277,7 +1277,7 @@ class HistoryQueryMcpToolsTest {
                     null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null, null,
                     null, null, null,
-                    false, false, null, false,
+                    null, false,
                     null, false, null
             );
 
