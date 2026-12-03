@@ -27,15 +27,39 @@ public class QueryToolRegistrar {
 
     private static final Logger LOG = LoggerFactory.getLogger(QueryToolRegistrar.class);
 
+    /**
+     * Every tool that exposes CMMN data, whichever tool bean it lives in. CMMN has no engine authorization rules,
+     * so all of them are registered only when {@code fluxnova.mcp.query.tools.case-service.enabled=true}.
+     */
+    static final Set<String> CMMN_TOOLS = Set.of(
+            "queryCaseInstances", "queryCaseExecutions",
+            "queryCaseDefinitions",
+            "queryHistoricCaseInstances", "queryHistoricCaseActivityInstances",
+            "getCaseModelXml");
+
     private final ToolRegistry toolRegistry;
     private final ObjectMapper objectMapper;
     private final Set<String> excludedTools;
+    private final boolean cmmnEnabled;
 
     public QueryToolRegistrar(ToolRegistry toolRegistry, ObjectMapper objectMapper,
                               QueryToolsProperties properties) {
         this.toolRegistry = toolRegistry;
         this.objectMapper = objectMapper;
         this.excludedTools = properties.getExclude() != null ? properties.getExclude() : Set.of();
+        this.cmmnEnabled = properties.getCaseService().isEnabled();
+    }
+
+    private boolean isSkipped(String toolName) {
+        if (excludedTools.contains(toolName)) {
+            LOG.info("MCP - Excluding tool: {}", toolName);
+            return true;
+        }
+        if (!cmmnEnabled && CMMN_TOOLS.contains(toolName)) {
+            LOG.debug("MCP - Skipping CMMN tool {} (fluxnova.mcp.query.tools.case-service.enabled=false)", toolName);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -243,8 +267,7 @@ public class QueryToolRegistrar {
             String description,
             Class<Q> queryDtoClass) {
 
-        if (excludedTools.contains(toolName)) {
-            LOG.info("MCP - Excluding tool: {}", toolName);
+        if (isSkipped(toolName)) {
             return;
         }
 
@@ -284,8 +307,7 @@ public class QueryToolRegistrar {
             String paramName,
             String paramDescription) {
 
-        if (excludedTools.contains(toolName)) {
-            LOG.info("MCP - Excluding tool: {}", toolName);
+        if (isSkipped(toolName)) {
             return;
         }
 

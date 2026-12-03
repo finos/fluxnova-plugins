@@ -59,45 +59,93 @@ class QueryToolRegistrarTest {
         verify(toolRegistry).register(argThat(config -> "queryTasks".equals(config.name())));
     }
 
+    private static QueryToolsProperties caseServiceEnabled() {
+        QueryToolsProperties properties = new QueryToolsProperties();
+        properties.getCaseService().setEnabled(true);
+        return properties;
+    }
+
     @Test
-    void shouldRegisterRepositoryTools() {
+    void shouldRegisterRepositoryTools_withoutCmmnByDefault() {
         QueryToolsProperties properties = new QueryToolsProperties();
         QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, properties);
 
         registrar.registerRepositoryTools(repositoryQueryMcpTools);
 
-        verify(toolRegistry, times(5)).register(any(ToolConfig.class));
+        verify(toolRegistry, times(4)).register(any(ToolConfig.class));
         verify(toolRegistry).register(argThat(config -> "queryProcessDefinitions".equals(config.name())));
         verify(toolRegistry).register(argThat(config -> "queryDeployments".equals(config.name())));
-        verify(toolRegistry).register(argThat(config -> "queryCaseDefinitions".equals(config.name())));
         verify(toolRegistry).register(argThat(config -> "queryDecisionDefinitions".equals(config.name())));
         verify(toolRegistry).register(argThat(config -> "queryDecisionRequirementsDefinitions".equals(config.name())));
+        verify(toolRegistry, never()).register(argThat(config -> "queryCaseDefinitions".equals(config.name())));
     }
 
     @Test
-    void shouldRegisterXmlTools() {
+    void shouldRegisterRepositoryCmmnTool_whenCaseServiceEnabled() {
+        QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, caseServiceEnabled());
+
+        registrar.registerRepositoryTools(repositoryQueryMcpTools);
+
+        verify(toolRegistry, times(5)).register(any(ToolConfig.class));
+        verify(toolRegistry).register(argThat(config -> "queryCaseDefinitions".equals(config.name())));
+    }
+
+    @Test
+    void shouldRegisterXmlTools_withoutCmmnByDefault() {
         QueryToolsProperties properties = new QueryToolsProperties();
         QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, properties);
 
         registrar.registerXmlTools(xmlMcpTools);
 
-        verify(toolRegistry, times(4)).register(any(ToolConfig.class));
+        verify(toolRegistry, times(3)).register(any(ToolConfig.class));
         verify(toolRegistry).register(argThat(config -> "getProcessModelXml".equals(config.name())));
         verify(toolRegistry).register(argThat(config -> "getDecisionModelXml".equals(config.name())));
         verify(toolRegistry).register(argThat(config -> "getDecisionRequirementsModelXml".equals(config.name())));
+        verify(toolRegistry, never()).register(argThat(config -> "getCaseModelXml".equals(config.name())));
+    }
+
+    @Test
+    void shouldRegisterXmlCmmnTool_whenCaseServiceEnabled() {
+        QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, caseServiceEnabled());
+
+        registrar.registerXmlTools(xmlMcpTools);
+
+        verify(toolRegistry, times(4)).register(any(ToolConfig.class));
         verify(toolRegistry).register(argThat(config -> "getCaseModelXml".equals(config.name())));
     }
 
     @Test
-    void shouldRegisterHistoryTools() {
+    void shouldRegisterHistoryTools_withoutCmmnByDefault() {
         QueryToolsProperties properties = new QueryToolsProperties();
         QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, properties);
 
         registrar.registerHistoryTools(historyQueryMcpTools);
 
-        verify(toolRegistry, times(14)).register(any(ToolConfig.class));
+        verify(toolRegistry, times(12)).register(any(ToolConfig.class));
         verify(toolRegistry).register(argThat(config -> "queryHistoricProcessInstances".equals(config.name())));
         verify(toolRegistry).register(argThat(config -> "queryHistoricActivityInstances".equals(config.name())));
+        verify(toolRegistry, never()).register(argThat(config -> "queryHistoricCaseInstances".equals(config.name())));
+        verify(toolRegistry, never()).register(argThat(config -> "queryHistoricCaseActivityInstances".equals(config.name())));
+    }
+
+    @Test
+    void shouldRegisterHistoryCmmnTools_whenCaseServiceEnabled() {
+        QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, caseServiceEnabled());
+
+        registrar.registerHistoryTools(historyQueryMcpTools);
+
+        verify(toolRegistry, times(14)).register(any(ToolConfig.class));
+        verify(toolRegistry).register(argThat(config -> "queryHistoricCaseInstances".equals(config.name())));
+        verify(toolRegistry).register(argThat(config -> "queryHistoricCaseActivityInstances".equals(config.name())));
+    }
+
+    @Test
+    void shouldRegisterCaseServiceTools_whenCaseServiceEnabled() {
+        QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, caseServiceEnabled());
+
+        registrar.registerCaseTools(mock(CaseQueryMcpTools.class));
+
+        verify(toolRegistry, times(2)).register(any(ToolConfig.class));
     }
 
     @Test
@@ -119,8 +167,8 @@ class QueryToolRegistrarTest {
 
         registrar.registerRepositoryTools(repositoryQueryMcpTools);
 
-        // 5 tools minus 1 excluded = 4
-        verify(toolRegistry, times(4)).register(any(ToolConfig.class));
+        // 4 non-CMMN tools minus 1 excluded = 3
+        verify(toolRegistry, times(3)).register(any(ToolConfig.class));
         verify(toolRegistry, never()).register(argThat(config -> "queryDeployments".equals(config.name())));
     }
 
