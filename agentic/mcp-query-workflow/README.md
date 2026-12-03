@@ -37,7 +37,8 @@ runtime data.
 
 ### Available Tools
 
-The extension ships tool components covering twelve engine services:
+The extension ships eleven tool classes. Tools marked _CMMN_ are only registered when
+`fluxnova.mcp.query.tools.case-service.enabled=true` (see [Service-Level Toggles](#service-level-toggles)); services _off by default_ must be enabled explicitly.
 
 #### RuntimeService (`RuntimeQueryMcpTools`)
 
@@ -55,6 +56,9 @@ The extension ships tool components covering twelve engine services:
 |---------------------------|--------------------------------------------------------------------------------------------|
 | `queryProcessDefinitions` | Discover available workflow templates, find specific versions, or check deployment status. |
 | `queryDeployments`        | List deployments by name, source, tenant, or date range.                                   |
+| `queryCaseDefinitions`    | _CMMN._ Find deployed CMMN case definitions by id, key, name, version, deployment, or tenant. |
+| `queryDecisionDefinitions` | Find deployed DMN decision definitions by id, key, name, version, or decision requirements definition. |
+| `queryDecisionRequirementsDefinitions` | Find deployed DMN decision requirements definitions (DRGs) and their versions.   |
 
 #### TaskService (`TaskQueryMcpTools`)
 
@@ -68,26 +72,26 @@ The extension ships tool components covering twelve engine services:
 |----------------------|--------------------------------------------------------------------------------------------------------------------|
 | `queryExternalTasks` | Find external tasks by topic, worker, process instance, activity, priority, lock status, retry status, and tenant. |
 
-#### AuthorizationService (`AuthorizationQueryMcpTools`)
+#### AuthorizationService (`AuthorizationQueryMcpTools`) - _off by default_
 
 | Tool                  | Description                                                                         |
 |-----------------------|-------------------------------------------------------------------------------------|
 | `queryAuthorizations` | Find authorization entries by id, type, user, group, resource type, or resource id. |
 
-#### FilterService (`FilterQueryMcpTools`)
+#### FilterService (`FilterQueryMcpTools`) - _off by default_
 
 | Tool           | Description                                                                 |
 |----------------|-----------------------------------------------------------------------------|
 | `queryFilters` | Find saved task filters by id, resource type, name, name pattern, or owner. |
 
-#### CaseService (`CaseQueryMcpTools`)
+#### CaseService (`CaseQueryMcpTools`) - _off by default_
 
 | Tool                  | Description                                                                                                                                   |
 |-----------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| `queryCaseInstances`  | Find CMMN case instances by id, business key, case definition, lifecycle state (active, completed, terminated), super/sub linkage, or tenant. |
-| `queryCaseExecutions` | Find CMMN case executions (stages, milestones, tasks) within case instances by id, activity, case definition, or lifecycle state.             |
+| `queryCaseInstances`  | _CMMN._ Find CMMN case instances by id, business key, case definition, lifecycle state (active, completed, terminated), super/sub linkage, or tenant. |
+| `queryCaseExecutions` | _CMMN._ Find CMMN case executions (stages, milestones, tasks) within case instances by id, activity, case definition, or lifecycle state.             |
 
-#### IdentityService (`IdentityQueryMcpTools`)
+#### IdentityService (`IdentityQueryMcpTools`) - _off by default_
 
 | Tool           | Description                                                                                                     |
 |----------------|-----------------------------------------------------------------------------------------------------------------|
@@ -111,7 +115,7 @@ The extension ships tool components covering twelve engine services:
 | `getProcessModelXml`              | Return the raw BPMN 2.0 XML source of a deployed process definition.                    |
 | `getDecisionModelXml`             | Return the raw DMN 1.1 XML source of a deployed decision definition.                    |
 | `getDecisionRequirementsModelXml` | Return the raw DMN 1.1 XML source of a deployed decision requirements definition (DRG). |
-| `getCaseModelXml`                 | Return the raw CMMN 1.0 XML source of a deployed case definition.                       |
+| `getCaseModelXml`                 | _CMMN._ Return the raw CMMN 1.0 XML source of a deployed case definition.                       |
 
 Unlike the query tools, XML tools accept a single ID parameter and return the complete XML document as a string rather
 than a list of result DTOs.
@@ -128,8 +132,8 @@ than a list of result DTOs.
 | `queryUserOperationLog`              | Find audit log entries for operations performed by users or the engine itself on process and task entities.          |
 | `queryHistoricIncidents`             | Find historical incident records (failed jobs, external tasks) including open and resolved incidents.                |
 | `queryHistoricIdentityLinkLog`       | Find the history of identity link (assignee, owner, candidate user/group) changes on tasks.                          |
-| `queryHistoricCaseInstances`         | Find historical CMMN case instance records by id, business key, definition, state, and dates.                        |
-| `queryHistoricCaseActivityInstances` | Find historical CMMN case activity instance records (stages, milestones, tasks) within case instances.               |
+| `queryHistoricCaseInstances`         | _CMMN._ Find historical CMMN case instance records by id, business key, definition, state, and dates.                        |
+| `queryHistoricCaseActivityInstances` | _CMMN._ Find historical CMMN case activity instance records (stages, milestones, tasks) within case instances.               |
 | `queryHistoricDecisionInstances`     | Find historical DMN decision evaluation records including the decision definition and evaluation time.               |
 | `queryHistoricJobLog`                | Find job lifecycle log entries tracking job creation, execution, failure, and deletion events.                       |
 | `queryHistoricBatches`               | Find historical batch operation records by id, type, completion state, and tenant.                                   |
