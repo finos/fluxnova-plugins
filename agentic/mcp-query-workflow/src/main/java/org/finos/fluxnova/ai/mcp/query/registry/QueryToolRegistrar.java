@@ -133,7 +133,7 @@ public class QueryToolRegistrar {
                 HistoricCaseActivityInstanceQueryDto.class);
 
         registerQueryTool("queryHistoricDecisionInstances", tools::queryHistoricDecisionInstances,
-                "Query historic decision instances using the criteria provided in the query DTO. Returns a list of historic decision instances that match the specified filters.",
+                "Query historic decision instances using the criteria provided in the query DTO. Returns a list of historic decision instances that match the specified filters. Decision inputs and outputs are not returned. If the server does not expose variable values, collectResultValue is null and valueOmitted is true: the value is then unknown, not null.",
                 HistoricDecisionInstanceQueryDto.class);
 
         registerQueryTool("queryHistoricJobLog", tools::queryHistoricJobLog,

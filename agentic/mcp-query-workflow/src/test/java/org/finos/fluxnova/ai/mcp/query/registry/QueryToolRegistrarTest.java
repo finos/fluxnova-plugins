@@ -149,6 +149,19 @@ class QueryToolRegistrarTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"queryVariableInstances", "queryHistoricVariableInstances", "queryHistoricDecisionInstances"})
+    void valueToolDescriptionsExplainOmittedValues(String toolName) {
+        QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, new QueryToolsProperties());
+
+        registrar.registerRuntimeTools(mock(RuntimeQueryMcpTools.class));
+        registrar.registerHistoryTools(historyQueryMcpTools);
+
+        verify(toolRegistry).register(argThat(config -> toolName.equals(config.name())
+                && config.description().contains("valueOmitted")
+                && config.description().contains("unknown, not null")));
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {0, -1, -100})
     void shouldTreatNonPositiveMaxResultsAsNotSpecified(int maxResults) throws Exception {
         QueryToolRegistrar registrar = new QueryToolRegistrar(toolRegistry, objectMapper, new QueryToolsProperties());
