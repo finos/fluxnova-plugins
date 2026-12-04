@@ -114,7 +114,9 @@ public class RuntimeQueryMcpTools {
         // Disable binary fetching by default to avoid loading large blobs
         query.disableBinaryFetching();
         if (!variableValuesEnabled) {
-            // Values are not returned, so do not deserialize them either
+            // Values are not returned. Skip object deserialization (byte-array fetches are already disabled above);
+            // serialized Object/JSON/XML values may still be read from the database, but are never deserialized
+            // or returned.
             query.disableCustomObjectDeserialization();
         }
 

@@ -428,7 +428,7 @@ class HistoryQueryMcpToolsTest {
 
             tools.queryHistoricDetails(empty(HistoricDetailQueryDto.class), null);
 
-            // The result DTO never maps the value, so the engine must not load it
+            // The result DTO never maps the value, so skip byte-array fetches and deserialization
             verify(query).disableBinaryFetching();
             verify(query).disableCustomObjectDeserialization();
         }

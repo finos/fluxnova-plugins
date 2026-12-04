@@ -17,7 +17,8 @@ runtime data.
    The set of tools exposed is controlled by configuration (see [Configuration](#configuration)):
     - **Service-level toggles** — e.g. `fluxnova.mcp.query.tools.history.enabled=false` disables all history tools.
       The authorization, identity, filter and case-service tools are off unless explicitly enabled; case-service
-      off also hides the CMMN tools of the repository, history and XML services.
+      off also hides the CMMN-specific tools of the repository, history and XML services (not case data returned by
+      other tools; see [Security](#security)).
     - **Per-tool exclusion** — e.g. `fluxnova.mcp.query.tools.exclude=querySchemaLog` removes individual tools.
     - **Result limit** — `fluxnova.mcp.query.max-results` caps the number of results any single tool call can return (
       default 200).
@@ -37,7 +38,7 @@ runtime data.
 
 ### Available Tools
 
-The extension ships eleven tool classes. Tools marked _CMMN_ are only registered when
+The extension ships eleven tool classes. CMMN-specific tools, marked _CMMN_, are only registered when
 `fluxnova.mcp.query.tools.case-service.enabled=true` (see [Service-Level Toggles](#service-level-toggles)); services _off by default_ must be enabled explicitly.
 
 #### RuntimeService (`RuntimeQueryMcpTools`)
@@ -211,6 +212,13 @@ application context.
   returns them, restricted variables included. The switch limits what data leaves the engine; it is not an
   authorization check and does not replace one. Variable names, types and ids are always returned, and other results
   can still carry business data (for example business keys, task names, incident and error messages).
+- Known gap: disabling `case-service` removes the CMMN-specific tools, not CMMN data. `queryVariableInstances`,
+  `queryHistoricVariableInstances`, `queryTasks`, `queryHistoricDetails`, `queryHistoricTaskInstances` and
+  `queryHistoricDecisionInstances` still accept case-instance filters and return rows that belong to cases, including
+  case variable values when `fluxnova.mcp.query.variable-values.enabled=true`. CMMN has no engine authorization
+  rules, so authenticated access
+  ([finos/fluxnova-plugins#43](https://github.com/finos/fluxnova-plugins/issues/43)) will not restrict these rows
+  either.
 - Tools always query the default process engine; there is no per-engine scoping.
 - Authenticated access is planned: [finos/fluxnova-plugins#43](https://github.com/finos/fluxnova-plugins/issues/43).
 
@@ -232,9 +240,10 @@ authorization, identity, filter and case-service tools are disabled by default a
 expose the engine's security configuration, the user/group/tenant directory and users' saved filters, and CMMN data
 has no engine authorization rules.
 
-`case-service` controls **all** CMMN tools, whichever service they belong to. While it is off (the default), none of
-these are registered: `queryCaseInstances`, `queryCaseExecutions` (CaseService), `queryCaseDefinitions` (repository),
-`queryHistoricCaseInstances`, `queryHistoricCaseActivityInstances` (history) and `getCaseModelXml` (XML).
+`case-service` controls every CMMN-specific tool, whichever service it belongs to. While it is off (the default), none
+of these are registered: `queryCaseInstances`, `queryCaseExecutions` (CaseService), `queryCaseDefinitions`
+(repository), `queryHistoricCaseInstances`, `queryHistoricCaseActivityInstances` (history) and `getCaseModelXml` (XML).
+It does not hide case data from the other tools; see [Security](#security).
 
 | Property                                         | Default | Description                       |
 |--------------------------------------------------|---------|-----------------------------------|
@@ -245,7 +254,7 @@ these are registered: `queryCaseInstances`, `queryCaseExecutions` (CaseService),
 | `fluxnova.mcp.query.tools.external-task.enabled` | `true`  | Enable ExternalTaskService tools  |
 | `fluxnova.mcp.query.tools.authorization.enabled` | `false` | Enable AuthorizationService tools |
 | `fluxnova.mcp.query.tools.filter.enabled`        | `false` | Enable FilterService tools        |
-| `fluxnova.mcp.query.tools.case-service.enabled`  | `false` | Enable all CMMN tools (see above) |
+| `fluxnova.mcp.query.tools.case-service.enabled`  | `false` | Enable the CMMN tools (see above) |
 | `fluxnova.mcp.query.tools.identity.enabled`      | `false` | Enable IdentityService tools      |
 | `fluxnova.mcp.query.tools.management.enabled`    | `true`  | Enable ManagementService tools    |
 | `fluxnova.mcp.query.tools.xml.enabled`           | `true`  | Enable XML model retrieval tools  |

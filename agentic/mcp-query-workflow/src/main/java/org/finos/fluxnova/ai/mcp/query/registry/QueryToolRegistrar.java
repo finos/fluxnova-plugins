@@ -28,8 +28,9 @@ public class QueryToolRegistrar {
     private static final Logger LOG = LoggerFactory.getLogger(QueryToolRegistrar.class);
 
     /**
-     * Every tool that exposes CMMN data, whichever tool bean it lives in. CMMN has no engine authorization rules,
-     * so all of them are registered only when {@code fluxnova.mcp.query.tools.case-service.enabled=true}.
+     * Every CMMN-specific tool, whichever tool bean it lives in. CMMN has no engine authorization rules, so these
+     * are registered only when {@code fluxnova.mcp.query.tools.case-service.enabled=true}. Other tools (variables,
+     * tasks, history) can still return rows that belong to case instances.
      */
     static final Set<String> CMMN_TOOLS = Set.of(
             "queryCaseInstances", "queryCaseExecutions",

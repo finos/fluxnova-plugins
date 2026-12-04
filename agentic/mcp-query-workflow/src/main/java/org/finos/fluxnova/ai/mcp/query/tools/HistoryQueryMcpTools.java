@@ -70,7 +70,9 @@ public class HistoryQueryMcpTools {
         var q = queryDto != null
                 ? queryDto.toQuery(historyService)
                 : historyService.createHistoricDetailQuery();
-        // HistoricDetailResultDto never maps the value, so do not fetch or deserialize it
+        // HistoricDetailResultDto never maps the value. Skip byte-array fetches (bytes/file types) and object
+        // deserialization; serialized Object/JSON/XML values may still be read from the database, but they are
+        // never deserialized or returned.
         q.disableBinaryFetching();
         q.disableCustomObjectDeserialization();
         int limit = maxResults != null ? Math.min(maxResults, defaultMaxResults) : defaultMaxResults;
@@ -84,7 +86,9 @@ public class HistoryQueryMcpTools {
         var q = historyService.createHistoricVariableInstanceQuery();
         if (queryDto != null) queryDto.toQuery(q);
         if (!variableValuesEnabled) {
-            // Values are not returned, so do not fetch or deserialize them either
+            // Values are not returned. Skip byte-array fetches (bytes/file types) and object deserialization;
+            // serialized Object/JSON/XML values may still be read from the database, but are never deserialized
+            // or returned.
             q.disableBinaryFetching();
             q.disableCustomObjectDeserialization();
         }
