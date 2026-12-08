@@ -18,9 +18,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -301,6 +308,147 @@ class AgentToolCatalogueRegistryTest {
             assertEquals(scopeA, resultA.get().elementId());
             assertEquals(scopeB, resultB.get().elementId());
             verify(catalogueBuilder, times(2)).build(any());
+        }
+    }
+
+    @Nested
+    class Invalidation {
+
+        private void stubResolvableScope() {
+            when(agentConfigRegistry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID)).thenReturn(Optional.of(config()));
+            when(repositoryService.getProcessDefinition(PROC_DEF_ID)).thenReturn(procDefWithScope(TOOL_SCOPE_ID));
+        }
+
+        @Test
+        void invalidateAll_rebuildsCatalogueOnNextResolve() {
+            stubResolvableScope();
+            AgentToolCatalogue before = catalogue();
+            AgentToolCatalogue after = new AgentToolCatalogue(PROC_DEF_ID, TOOL_SCOPE_ID, List.of(
+                    new AgentToolEntry("task1", "Task 1", "desc\nSkills:\n  - pep-check", Set.of(), Set.of())));
+            when(catalogueBuilder.build(any(ActivityImpl.class))).thenReturn(before, after);
+
+            assertSame(before, registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID).orElseThrow());
+            registry.invalidateAll();
+
+            assertSame(after, registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID).orElseThrow());
+            // and the rebuilt catalogue is cached again
+            assertSame(after, registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID).orElseThrow());
+            verify(catalogueBuilder, times(2)).build(any());
+        }
+
+        @Test
+        void invalidateAll_preservesResolvedAgentToScopeMapping() {
+            stubResolvableScope();
+            when(catalogueBuilder.build(any(ActivityImpl.class))).thenReturn(catalogue());
+
+            registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID);
+            registry.invalidateAll();
+            registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID);
+
+            verify(agentConfigRegistry, times(1)).resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID);
+        }
+
+        @Test
+        void invalidateAll_beforeAnyResolve_isHarmless() {
+            stubResolvableScope();
+            when(catalogueBuilder.build(any(ActivityImpl.class))).thenReturn(catalogue());
+
+            registry.invalidateAll();
+
+            assertTrue(registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID).isPresent());
+        }
+
+        @Test
+        void invalidationDuringBuild_doesNotThrow_andResultIsNotCached() {
+            // Simulates the agent card change listener firing on the engine thread while
+            // the catalogue is being built (G3: previously clear() ran inside compute()).
+            stubResolvableScope();
+            AgentToolCatalogue staleBuild = catalogue();
+            AgentToolCatalogue freshBuild = new AgentToolCatalogue(PROC_DEF_ID, TOOL_SCOPE_ID, List.of());
+            when(catalogueBuilder.build(any(ActivityImpl.class)))
+                    .thenAnswer(inv -> {
+                        registry.invalidateAll();
+                        return staleBuild;
+                    })
+                    .thenReturn(freshBuild);
+
+            Optional<AgentToolCatalogue> first =
+                    assertDoesNotThrow(() -> registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID));
+            assertSame(staleBuild, first.orElseThrow(), "caller still gets the catalogue it built");
+
+            Optional<AgentToolCatalogue> second = registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID);
+            assertSame(freshBuild, second.orElseThrow(), "build overlapping an invalidation must not be cached");
+            verify(catalogueBuilder, times(2)).build(any());
+        }
+
+        @Test
+        void unregisterAll_alsoDropsResolvedAgentMapping() {
+            stubResolvableScope();
+            when(catalogueBuilder.build(any(ActivityImpl.class))).thenReturn(catalogue());
+
+            registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID);
+            registry.unregisterAll();
+            registry.resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID);
+
+            verify(agentConfigRegistry, times(2)).resolve(repositoryService, PROC_DEF_ID, AGENT_ELEMENT_ID);
+        }
+    }
+
+    @Nested
+    class Concurrency {
+
+        @Test
+        void concurrentResolveAndInvalidate_neverReturnsEmptyOrThrows() throws Exception {
+            // G3: inner maps used to be plain HashMaps read outside the lock, which could
+            // produce a spurious miss ("No AgentToolCatalogue found") under contention.
+            String[] agents = {"agentA", "agentB", "agentC", "agentD"};
+            String[] scopes = {"scopeA", "scopeB", "scopeC", "scopeD"};
+            ProcessDefinitionEntity procDef = new ProcessDefinitionEntity();
+            procDef.setId(PROC_DEF_ID);
+            for (int i = 0; i < agents.length; i++) {
+                procDef.createActivity(scopes[i]);
+                when(agentConfigRegistry.resolve(repositoryService, PROC_DEF_ID, agents[i])).thenReturn(Optional.of(
+                        new AgentConfig(PROC_DEF_ID, agents[i], "anthropic", "claude-sonnet-4-6", "p", scopes[i])));
+            }
+            when(repositoryService.getProcessDefinition(PROC_DEF_ID)).thenReturn(procDef);
+
+            AgentToolCatalogueRegistry concurrentRegistry = new AgentToolCatalogueRegistry(agentConfigRegistry,
+                    scope -> new AgentToolCatalogue(PROC_DEF_ID, scope.getId(), List.of()));
+
+            int threads = 8;
+            int iterations = 500;
+            ExecutorService pool = Executors.newFixedThreadPool(threads);
+            CountDownLatch start = new CountDownLatch(1);
+            AtomicInteger misses = new AtomicInteger();
+            List<Future<?>> futures = new ArrayList<>();
+            try {
+                for (int t = 0; t < threads; t++) {
+                    int threadIndex = t;
+                    futures.add(pool.submit(() -> {
+                        start.await();
+                        for (int i = 0; i < iterations; i++) {
+                            int idx = (threadIndex + i) % agents.length;
+                            Optional<AgentToolCatalogue> result =
+                                    concurrentRegistry.resolve(repositoryService, PROC_DEF_ID, agents[idx]);
+                            if (result.isEmpty() || !scopes[idx].equals(result.get().elementId())) {
+                                misses.incrementAndGet();
+                            }
+                            if (threadIndex == 0 && i % 10 == 0) {
+                                concurrentRegistry.invalidateAll();
+                            }
+                        }
+                        return null;
+                    }));
+                }
+                start.countDown();
+                for (Future<?> f : futures) {
+                    f.get(30, TimeUnit.SECONDS);
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+
+            assertEquals(0, misses.get(), "resolve must never miss or return the wrong scope");
         }
     }
 }

@@ -19,9 +19,12 @@ import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.job.AgentOrchestratio
 import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.job.A2aRemoteInvokeJobHandler;
 import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.service.AdHocSubprocessTerminator;
 import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.service.AgentTerminationHandler;
+import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.service.PromptExpressionResolver;
 import org.finos.fluxnova.bpm.engine.ai.agent.service.ToolInvocationService;
 import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.state.AgentStateManager;
 import org.finos.fluxnova.bpm.engine.ai.agent.registry.AgentConfigRegistry;
+import org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.RemoteAgentToolEnricher;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -68,7 +71,8 @@ public class AgentOrchestratorAutoConfiguration {
             LlmService llmService,
             ToolInvocationService toolInvocationService,
             AgentStateManager stateManager,
-            AgentTerminationHandler scopeCompleter) {
+            AgentTerminationHandler scopeCompleter,
+            ObjectProvider<RemoteAgentToolEnricher> remoteAgentToolEnricher) {
         return new AgentOrchestrationJobHandler(
                 agentConfigRegistry,
                 toolCatalogueRegistry,
@@ -77,7 +81,9 @@ public class AgentOrchestratorAutoConfiguration {
                 llmService,
                 toolInvocationService,
                 stateManager,
-                scopeCompleter
+                scopeCompleter,
+                new PromptExpressionResolver(),
+                remoteAgentToolEnricher.getIfAvailable()
         );
     }
 

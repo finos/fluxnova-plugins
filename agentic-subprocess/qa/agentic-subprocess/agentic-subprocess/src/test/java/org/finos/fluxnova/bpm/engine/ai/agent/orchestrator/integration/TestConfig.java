@@ -1,7 +1,5 @@
 package org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.integration;
 
-import org.finos.fluxnova.bpm.engine.RepositoryService;
-import org.finos.fluxnova.bpm.engine.RuntimeService;
 import org.finos.fluxnova.bpm.engine.ai.agent.autoconfigure.AgentConfigEnginePlugin;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.extract.AdHocSubProcessCatalogueBuilder;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.extract.AgentContextSpecBuilder;
@@ -27,7 +25,6 @@ import org.finos.fluxnova.bpm.engine.impl.cfg.AbstractProcessEnginePlugin;
 import org.finos.fluxnova.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
 import org.finos.fluxnova.bpm.engine.impl.jobexecutor.JobHandler;
 import org.mockito.Mockito;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
@@ -44,11 +41,9 @@ import java.util.List;
  * by the in-memory Fluxnova engine.
  *
  * <p>
- * Beans that depend on engine services (RuntimeService, RepositoryService) use the
- * {@link org.springframework.beans.factory.ObjectProvider} pattern to break the circular
- * dependency: engine plugins are collected during engine creation, but registries/services need the
- * engine to exist first. ObjectProvider defers resolution until first use (process deployment or
- * job execution), by which time the engine is fully initialised.
+ * The registries and services take engine services (RuntimeService, RepositoryService) as
+ * per-call arguments rather than constructor dependencies, so there is no circular dependency
+ * between the engine plugins and these beans.
  */
 @TestConfiguration
 public class TestConfig {
@@ -68,9 +63,8 @@ public class TestConfig {
     }
 
     @Bean
-    public AgentConfigRegistry agentConfigRegistry(ObjectProvider<RepositoryService> repositoryService,
-                                                   AgentConfigExtractor extractor) {
-        return new AgentConfigRegistry(repositoryService, extractor);
+    public AgentConfigRegistry agentConfigRegistry(AgentConfigExtractor extractor) {
+        return new AgentConfigRegistry(extractor);
     }
 
     @Bean
@@ -92,20 +86,19 @@ public class TestConfig {
 
     @Bean
     public AgentToolCatalogueRegistry agentToolCatalogueRegistry(
-            ObjectProvider<RepositoryService> repositoryService, AgentConfigRegistry configRegistry,
-            AgentToolCatalogueBuilder builder) {
-        return new AgentToolCatalogueRegistry(repositoryService, configRegistry, builder);
+            AgentConfigRegistry configRegistry, AgentToolCatalogueBuilder builder) {
+        return new AgentToolCatalogueRegistry(configRegistry, builder);
     }
 
     @Bean
-    public AgentContextSpecRegistry agentContextSpecRegistry(ObjectProvider<RepositoryService> repositoryService,
-                                                             AgentConfigRegistry configRegistry, AgentContextSpecBuilder builder) {
-        return new AgentContextSpecRegistry(repositoryService, configRegistry, builder);
+    public AgentContextSpecRegistry agentContextSpecRegistry(
+            AgentConfigRegistry configRegistry, AgentContextSpecBuilder builder) {
+        return new AgentContextSpecRegistry(configRegistry, builder);
     }
 
     @Bean
-    public AgentContextResolver agentContextResolver(ObjectProvider<RuntimeService> runtimeService) {
-        return new AgentContextResolver(runtimeService);
+    public AgentContextResolver agentContextResolver() {
+        return new AgentContextResolver();
     }
 
     // -- agent-tool-invocation plugin --
@@ -116,15 +109,15 @@ public class TestConfig {
     // To be reviewed with final ad-hoc subprocess semantics.
 
     @Bean
-    public ToolInvocationService toolInvocationService(ObjectProvider<RuntimeService> runtimeService) {
-        return new AdHocActivityToolInvocationServiceImpl(runtimeService);
+    public ToolInvocationService toolInvocationService() {
+        return new AdHocActivityToolInvocationServiceImpl();
     }
 
     // -- agent-orchestrator plugin --
 
     @Bean
-    public AgentStateManager agentStateManager(ObjectProvider<RuntimeService> runtimeService) {
-        return new AgentStateManager(runtimeService);
+    public AgentStateManager agentStateManager() {
+        return new AgentStateManager();
     }
 
     @Bean
@@ -138,8 +131,8 @@ public class TestConfig {
     }
 
     @Bean
-    public AgentTerminationHandler agentTerminationHandler(ObjectProvider<RuntimeService> runtimeService) {
-        return new AdHocSubprocessTerminator(runtimeService);
+    public AgentTerminationHandler agentTerminationHandler() {
+        return new AdHocSubprocessTerminator();
     }
 
     @Bean
@@ -156,9 +149,8 @@ public class TestConfig {
     }
 
     // The job handler and its registration plugin are combined into a single bean.
-    // All engine-service-dependent beans use ObjectProvider internally, so there is
-    // no circular dependency at construction time. Resolution happens at job execution
-    // time, when the engine is fully available.
+    // The handler receives engine services from the execution at job time, so there is
+    // no circular dependency at construction time.
     //
     // Job handler registration is currently missing from AgentOrchestratorEnginePlugin
     // — this plugin fills that gap until the production code is updated.

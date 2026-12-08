@@ -22,16 +22,6 @@
         <agent:config provider="openai"
                       model="gpt-4"
                       systemPrompt="You are a fraud analysis assistant. Investigate suspicious transactions using available tools and remote agents. Coordinate between AML investigation, fraud detection, and data enrichment to produce a comprehensive risk assessment." />
-        <a2a-remote:agents>
-          <a2a-remote:agent id="amlAgent"
-                            name="AML Investigation Agent"
-                            url="http://localhost:8085"
-                            description="Investigates AML alerts" />
-          <a2a-remote:agent id="fraudAgent"
-                            name="Fraud Detection Agent"
-                            url="http://fraud-agent:8090"
-                            description="Detects fraudulent transactions" />
-        </a2a-remote:agents>
       </bpmn:extensionElements>
       <bpmn:incoming>flow1</bpmn:incoming>
       <bpmn:outgoing>flow2</bpmn:outgoing>
@@ -41,6 +31,27 @@
                         camunda:type="external"
                         camunda:topic="EnrichDataWorker">
         <bpmn:documentation>Enriches customer data from CRM</bpmn:documentation>
+      </bpmn:serviceTask>
+
+      <!-- Remote A2A agent tools (no prompt: the LLM supplies the message) -->
+      <bpmn:serviceTask id="amlAgent" name="AML Investigation Agent"
+                        camunda:type="a2a-remote">
+        <bpmn:extensionElements>
+          <a2a-remote:config url="http://localhost:8085"
+                             agent-ref="aml-agent"
+                             name="AML Investigation Agent"
+                             description="Investigates AML alerts" />
+        </bpmn:extensionElements>
+      </bpmn:serviceTask>
+
+      <bpmn:serviceTask id="fraudAgent" name="Fraud Detection Agent"
+                        camunda:type="a2a-remote">
+        <bpmn:extensionElements>
+          <a2a-remote:config url="http://fraud-agent:8090"
+                             agent-ref="fraud-agent"
+                             name="Fraud Detection Agent"
+                             description="Detects fraudulent transactions" />
+        </bpmn:extensionElements>
       </bpmn:serviceTask>
 
     </bpmn:adHocSubProcess>
@@ -64,6 +75,12 @@
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="enrichData_di" bpmnElement="enrichData">
         <dc:Bounds x="330" y="240" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="amlAgent_di" bpmnElement="amlAgent">
+        <dc:Bounds x="450" y="240" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="fraudAgent_di" bpmnElement="fraudAgent">
+        <dc:Bounds x="450" y="300" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="endEvent_di" bpmnElement="endEvent">
         <dc:Bounds x="702" y="259" width="36" height="36" />

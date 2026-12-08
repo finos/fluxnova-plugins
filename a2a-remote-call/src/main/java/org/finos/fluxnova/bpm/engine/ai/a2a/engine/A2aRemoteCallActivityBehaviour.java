@@ -44,6 +44,13 @@ public class A2aRemoteCallActivityBehaviour extends FlowNodeActivityBehavior {
                     "No A2A remote call configuration found on activity '" + activity.getId() + "'");
         }
 
+        // prompt is only optional in agentic mode (ad-hoc subprocess, LLM supplies the message)
+        if (config.prompt() == null || config.prompt().isBlank()) {
+            throw new BpmnError(ERROR_CODE,
+                    "a2a-remote task '" + activity.getId() + "' has no prompt; "
+                            + "prompt is required outside an agentic ad-hoc subprocess");
+        }
+
         // Resolve url and prompt as EL expressions against the current execution
         ExpressionManager expressionManager = Context.getProcessEngineConfiguration().getExpressionManager();
 

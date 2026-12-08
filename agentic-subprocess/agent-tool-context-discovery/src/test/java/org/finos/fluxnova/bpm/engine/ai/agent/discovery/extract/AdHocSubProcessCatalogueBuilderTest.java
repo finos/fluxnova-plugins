@@ -1,6 +1,9 @@
 package org.finos.fluxnova.bpm.engine.ai.agent.discovery.extract;
 
+import org.finos.fluxnova.bpm.engine.ai.a2a.discovery.AgentCardCache;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aRemoteCallConfig;
+import org.finos.fluxnova.bpm.engine.ai.a2a.model.AgentCard;
+import org.finos.fluxnova.bpm.engine.ai.a2a.model.AgentSkill;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolCatalogue;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolEntry;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolType;
@@ -511,6 +514,116 @@ class AdHocSubProcessCatalogueBuilderTest {
             assertEquals(AgentToolType.REMOTE_AGENT, entry.type());
             assertEquals("Sanctions Screening Agent", entry.name());
             assertEquals("Checks sanctions lists and PEP databases.", entry.description());
+        }
+    }
+
+    @Nested
+    class AgentCardEnrichment {
+
+        private static final String AML_URL = "http://localhost:8085";
+
+        private AgentCardCache cardCache;
+        private AdHocSubProcessCatalogueBuilder enrichingBuilder;
+
+        @BeforeEach
+        void setUpCache() {
+            cardCache = mock(AgentCardCache.class);
+            enrichingBuilder = new AdHocSubProcessCatalogueBuilder(cardCache);
+        }
+
+        private AgentCard card(String name, String description, AgentSkill... skills) {
+            return new AgentCard(name, description, null, "0.3.0", List.of(skills));
+        }
+
+        private AgentToolEntry buildSingleA2a(A2aRemoteCallConfig config) {
+            ActivityImpl scope = createScope("adHocScope");
+            ActivityImpl task = addActivity(scope, "amlAgent", "serviceTask", "AML Activity");
+            task.setProperty("documentation", "BPMN docs.");
+            task.setProperty("a2aRemoteCallConfig", config);
+            return enrichingBuilder.build(scope).tools().get(0);
+        }
+
+        @Test
+        void build_appendsSkillsToConfiguredDescription() {
+            when(cardCache.getOrFetch(AML_URL, "aml-agent")).thenReturn(Optional.of(card("aml-agent", "Card desc.",
+                    new AgentSkill("screening", "Screens transactions"),
+                    new AgentSkill("pep-check", "Checks PEP lists"))));
+
+            AgentToolEntry entry = buildSingleA2a(new A2aRemoteCallConfig(
+                    AML_URL, null, "AML Agent", "Investigates AML alerts.", "aml-agent"));
+
+            assertEquals("Investigates AML alerts.\nSkills:\n"
+                    + "  - screening: Screens transactions\n"
+                    + "  - pep-check: Checks PEP lists", entry.description());
+        }
+
+        @Test
+        void build_withoutConfigNameOrDescription_usesCardNameAndDescription() {
+            when(cardCache.getOrFetch(AML_URL, null)).thenReturn(Optional.of(card("aml-agent", "Card desc.",
+                    new AgentSkill("screening", "Screens transactions"))));
+
+            AgentToolEntry entry = buildSingleA2a(new A2aRemoteCallConfig(AML_URL, null, null, null));
+
+            assertEquals("aml-agent", entry.name());
+            assertEquals("Card desc.\nSkills:\n  - screening: Screens transactions", entry.description());
+        }
+
+        @Test
+        void build_fetchesAgentCardOncePerTool() {
+            // G4: name and description resolution used to fetch the card twice.
+            when(cardCache.getOrFetch(AML_URL, null)).thenReturn(Optional.empty());
+
+            buildSingleA2a(new A2aRemoteCallConfig(AML_URL, null, null, null));
+
+            verify(cardCache, times(1)).getOrFetch(AML_URL, null);
+        }
+
+        @Test
+        void build_whenCardUnavailable_fallsBackToActivityNameAndDocumentation() {
+            when(cardCache.getOrFetch(AML_URL, null)).thenReturn(Optional.empty());
+
+            AgentToolEntry entry = buildSingleA2a(new A2aRemoteCallConfig(AML_URL, null, null, null));
+
+            assertEquals("AML Activity", entry.name());
+            assertEquals("BPMN docs.", entry.description());
+        }
+
+        @Test
+        void build_skipsBlankSkills_andOmitsHeaderWhenAllBlank() {
+            when(cardCache.getOrFetch(AML_URL, null)).thenReturn(Optional.of(card("aml-agent", "Card desc.",
+                    new AgentSkill("", ""), new AgentSkill(" ", null))));
+
+            AgentToolEntry entry = buildSingleA2a(new A2aRemoteCallConfig(AML_URL, null, "AML", "Desc."));
+
+            assertEquals("Desc.", entry.description());
+        }
+
+        @Test
+        void build_reflectsUpdatedSkills_onRebuild() {
+            // After a card refresh invalidates the catalogue, a rebuild must use the new skills.
+            when(cardCache.getOrFetch(AML_URL, null))
+                    .thenReturn(Optional.of(card("aml-agent", "d", new AgentSkill("screening", "v1"))))
+                    .thenReturn(Optional.of(card("aml-agent", "d",
+                            new AgentSkill("screening", "v1"), new AgentSkill("pep-check", "v2"))));
+            A2aRemoteCallConfig config = new A2aRemoteCallConfig(AML_URL, null, "AML", "Desc.");
+            ActivityImpl scope = createScope("adHocScope");
+            ActivityImpl task = addActivity(scope, "amlAgent", "serviceTask", "AML Activity");
+            task.setProperty("a2aRemoteCallConfig", config);
+
+            String first = enrichingBuilder.build(scope).tools().get(0).description();
+            String second = enrichingBuilder.build(scope).tools().get(0).description();
+
+            assertFalse(first.contains("pep-check"));
+            assertTrue(second.contains("  - pep-check: v2"));
+        }
+
+        @Test
+        void build_elExpressionUrl_skipsCardFetch() {
+            AgentToolEntry entry = buildSingleA2a(new A2aRemoteCallConfig(
+                    "${amlAgentUrl}", null, "AML Agent", "Desc."));
+
+            assertEquals("Desc.", entry.description());
+            verifyNoInteractions(cardCache);
         }
     }
 

@@ -190,6 +190,62 @@ class A2aOldPatternRejectedTest {
         }
 
         @Test
+        @DisplayName("Parsing an ad-hoc subprocess carrying <a2a-remote:agents> is ignored: no exception, no config, no behaviour")
+        void adHocSubProcessWithAgentsBlock_isIgnored() {
+            ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+
+            // Ad-hoc subprocess element whose extensionElements hold the old <a2a-remote:agents> block
+            Element subProcessElement = mock(Element.class);
+            Element extensionElements = mock(Element.class);
+            Element agentsElement = mock(Element.class);
+            Element agentElement = mock(Element.class);
+            lenient().when(subProcessElement.attribute("id")).thenReturn("agentScope");
+            lenient().when(subProcessElement.element("extensionElements")).thenReturn(extensionElements);
+            lenient().when(extensionElements.elementNS(any(Namespace.class), eq("agents")))
+                    .thenReturn(agentsElement);
+            lenient().when(agentsElement.elementsNS(any(Namespace.class), eq("agent")))
+                    .thenReturn(java.util.List.of(agentElement));
+            lenient().when(agentElement.attribute("id")).thenReturn("amlAgent");
+            lenient().when(agentElement.attribute("url")).thenReturn("http://localhost:8085");
+
+            // Deployment path: the listener is invoked for the subprocess (inherited no-op callbacks)
+            assertDoesNotThrow(() -> parseListener.parseSubProcess(subProcessElement, processDefinition, adHocScope));
+
+            // The <a2a-remote:agents> block must never be read
+            verify(extensionElements, never()).elementNS(any(Namespace.class), eq("agents"));
+            verifyNoInteractions(agentsElement, agentElement, invocationService);
+
+            // Nothing registered or attached
+            assertNull(adHocScope.getActivityBehavior(), "No behaviour must be attached to the subprocess");
+            assertNull(adHocScope.getProperty(CONFIG_PROPERTY_KEY), "No remote agent config must be stored");
+            assertTrue(adHocScope.getActivities().isEmpty(),
+                    "No remote agent activities may be created from <a2a-remote:agents>");
+        }
+
+        @Test
+        @DisplayName("Ad-hoc subprocess with legacy <a2a-remote:agents> and a new a2a-remote task: only the task is parsed")
+        void legacyAgentsBlock_doesNotAffectNewServiceTaskInSameScope() {
+            ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            ActivityImpl newActivity = adHocScope.createActivity("newAgent");
+            newActivity.setProperty("name", "New Agent");
+
+            Element subProcessElement = mock(Element.class);
+            Element newElement = mockServiceTaskWithType("a2a-remote", "newAgent",
+                    "http://localhost:8085/tasks/send", "new-agent",
+                    "New Agent", "New desc.", null);
+
+            assertDoesNotThrow(() -> {
+                parseListener.parseSubProcess(subProcessElement, processDefinition, adHocScope);
+                parseListener.parseServiceTask(newElement, adHocScope, newActivity);
+            });
+
+            verifyNoInteractions(subProcessElement);
+            assertNull(adHocScope.getProperty(CONFIG_PROPERTY_KEY));
+            assertNotNull(newActivity.getProperty(CONFIG_PROPERTY_KEY));
+            assertInstanceOf(A2aRemoteCallActivityBehaviour.class, newActivity.getActivityBehavior());
+        }
+
+        @Test
         @DisplayName("Only parseServiceTask is overridden — confirming single entry point")
         void parseListener_onlyOverridesParseServiceTask() {
             // Verify that parseServiceTask is the only BPMN parse method declared
