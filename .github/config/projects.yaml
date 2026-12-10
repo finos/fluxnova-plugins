@@ -8,3 +8,6 @@ projects:
   agentic-subprocess:
     path: agentic-subprocess
     tagKey: agentic-subprocess
+  fluxnova-metrics-plugin:
+    path: fluxnova-metrics-plugin
+    tagKey: metrics-plugin
