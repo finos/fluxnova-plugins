@@ -10,6 +10,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -77,7 +78,7 @@ class ConversationMapper {
                             new ToolResponseMessage.ToolResponse(
                                     entry.toolCallId(),
                                     "",
-                                    !entry.toolResult().containsKey("error") ? entry.toolResult().values().toString() : "error")))
+                                    formatToolResult(entry.toolResult()))))
                     .build();
         };
     }
@@ -101,6 +102,21 @@ class ConversationMapper {
         updated.add(ConversationEntry.assistant(text, toolCalls));
 
         return new LlmResponse(text, toolCalls, updated);
+    }
+
+    private static String formatToolResult(Map<String, Object> toolResult) {
+        if (toolResult == null || toolResult.isEmpty()) {
+            return "";
+        }
+        if (toolResult.containsKey("error")) {
+            Object error = toolResult.get("error");
+            if (error == null || Boolean.TRUE.equals(error)) {
+                return "error";
+            }
+            String message = error.toString();
+            return message.isBlank() ? "error" : message;
+        }
+        return toolResult.values().toString();
     }
 
     private static String formatContext(ResolvedContext context) {

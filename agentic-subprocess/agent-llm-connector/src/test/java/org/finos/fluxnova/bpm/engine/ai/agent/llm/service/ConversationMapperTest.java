@@ -156,4 +156,61 @@ class ConversationMapperTest {
         assertThat(messages.getFirst().getMessageType()).isEqualTo(MessageType.SYSTEM);
         assertThat(messages.get(1).getMessageType()).isEqualTo(MessageType.USER);
     }
+
+    @Test
+    void toSpringAi_whenToolEntryContainsErrorMessage_surfacesActualErrorMessage() {
+        AgentConfig config = agentConfig("sys");
+        List<ConversationEntry> history = List.of(
+                ConversationEntry.tool("call-99", Map.of("error", "Unknown tool: missingTask"))
+        );
+
+        List<Message> messages = mapper.toSpringAi(config, new ResolvedContext(Map.of()), history);
+
+        assertThat(messages).hasSize(2);
+        ToolResponseMessage toolResponse = (ToolResponseMessage) messages.get(1);
+        assertThat(toolResponse.getResponses()).hasSize(1);
+        assertThat(toolResponse.getResponses().getFirst().id()).isEqualTo("call-99");
+        assertThat(toolResponse.getResponses().getFirst().responseData())
+                .isEqualTo("Unknown tool: missingTask");
+    }
+
+    @Test
+    void toSpringAi_whenToolEntryErrorIsBlankBooleanOrNull_fallsBackToLiteralError() {
+        AgentConfig config = agentConfig("sys");
+        Map<String, Object> nullError = new LinkedHashMap<>();
+        nullError.put("error", null);
+
+        List<ConversationEntry> history = List.of(
+                ConversationEntry.tool("call-blank", Map.of("error", "   ")),
+                ConversationEntry.tool("call-bool", Map.of("error", true)),
+                ConversationEntry.tool("call-null", nullError)
+        );
+
+        List<Message> messages = mapper.toSpringAi(config, new ResolvedContext(Map.of()), history);
+
+        assertThat(messages).hasSize(4);
+        assertThat(((ToolResponseMessage) messages.get(1)).getResponses().getFirst().responseData())
+                .isEqualTo("error");
+        assertThat(((ToolResponseMessage) messages.get(2)).getResponses().getFirst().responseData())
+                .isEqualTo("error");
+        assertThat(((ToolResponseMessage) messages.get(3)).getResponses().getFirst().responseData())
+                .isEqualTo("error");
+    }
+
+    @Test
+    void toSpringAi_whenToolEntryResultIsNullOrEmpty_returnsEmptyResponseData() {
+        AgentConfig config = agentConfig("sys");
+        List<ConversationEntry> history = List.of(
+                ConversationEntry.tool("call-null-map", null),
+                ConversationEntry.tool("call-empty-map", Map.of())
+        );
+
+        List<Message> messages = mapper.toSpringAi(config, new ResolvedContext(Map.of()), history);
+
+        assertThat(messages).hasSize(3);
+        assertThat(((ToolResponseMessage) messages.get(1)).getResponses().getFirst().responseData())
+                .isEmpty();
+        assertThat(((ToolResponseMessage) messages.get(2)).getResponses().getFirst().responseData())
+                .isEmpty();
+    }
 }
