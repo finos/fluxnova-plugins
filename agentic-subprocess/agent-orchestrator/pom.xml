@@ -74,6 +74,11 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.finos.fluxnova.bpm</groupId>
             <artifactId>fluxnova-engine-plugins-ai-agent-llm-connector</artifactId>
             <version>1.0.0-SNAPSHOT</version>
