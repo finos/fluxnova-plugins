@@ -20,6 +20,7 @@
       <groupId>org.finos.fluxnova.bpm</groupId>
       <artifactId>fluxnova-engine-plugins-ai-agent-llm-connector</artifactId>
       <version>${project.version}</version>
+      <scope>test</scope>
     </dependency>
 
     <dependency>

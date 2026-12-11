@@ -12,24 +12,21 @@ import org.finos.fluxnova.bpm.engine.shared.model.ConversationEntry;
 import org.finos.fluxnova.bpm.engine.shared.model.LlmResponse;
 import org.finos.fluxnova.bpm.engine.shared.model.ToolCallRequest;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(classes = TestApplication.class)
-@Import(TestConfig.class)
 class AgentOrchestrationIntegrationTest {
 
     private static final String PROCESS_KEY = "agentProcess";
@@ -46,18 +43,13 @@ class AgentOrchestrationIntegrationTest {
     @Autowired
     private ManagementService managementService;
 
-    @Autowired
-    private LlmService llmOrchestrationService;
+    @MockitoBean
+    private LlmService llmService;
 
     @Autowired
     private AgentStateManager stateManager;
 
     private String deploymentId;
-
-    @BeforeEach
-    void resetMocks() {
-        reset(llmOrchestrationService);
-    }
 
     @AfterEach
     void cleanup() {
@@ -75,7 +67,7 @@ class AgentOrchestrationIntegrationTest {
     void singleTurnCompletion_noToolCalls_subprocessCompletes() {
         deploy(agentXml("toolA"));
 
-        when(llmOrchestrationService.call(any(), any(), any(), anyList()))
+        when(llmService.call(any(), any(), any(), anyList()))
                 .thenReturn(doneResponse());
 
         ProcessInstance processInstance = runtimeService.startProcessInstanceByKey(PROCESS_KEY);
@@ -85,7 +77,7 @@ class AgentOrchestrationIntegrationTest {
 
         // LLM returned no tool calls — subprocess should have completed
         assertProcessEnded(processInstance);
-        verify(llmOrchestrationService, times(1)).call(any(), any(), any(), anyList());
+        verify(llmService, times(1)).call(any(), any(), any(), anyList());
     }
 
     // -----------------------------------------------------------------------
@@ -97,7 +89,7 @@ class AgentOrchestrationIntegrationTest {
         deploy(agentXml("toolA"));
 
         // First LLM call: request toolA
-        when(llmOrchestrationService.call(any(), any(), any(), anyList()))
+        when(llmService.call(any(), any(), any(), anyList()))
                 .thenReturn(toolCallResponse("call-1", "toolA"))
                 .thenReturn(doneResponse());
 
@@ -108,7 +100,7 @@ class AgentOrchestrationIntegrationTest {
 
         Execution adHocExec = adHocExecution(processInstance);
         assertThat(adHocExec).isNotNull();
-        assertThat(stateManager.isPendingToolCall(adHocExec.getId(), "call-1")).isTrue();
+        assertThat(stateManager.isPendingToolCall(runtimeService, adHocExec.getId(), "call-1")).isTrue();
 
         // The tool activity (service task) runs and completes synchronously.
         // SubprocessToolCompletionListener fires and creates the next orchestration job.
@@ -117,7 +109,7 @@ class AgentOrchestrationIntegrationTest {
         executeNextJob(processInstance);
 
         // Verify conversation history was accumulated
-        verify(llmOrchestrationService, times(2)).call(any(), any(), any(), anyList());
+        verify(llmService, times(2)).call(any(), any(), any(), anyList());
         assertProcessEnded(processInstance);
     }
 
@@ -129,7 +121,7 @@ class AgentOrchestrationIntegrationTest {
     void twoSequentialToolCalls_completesAfterBoth() {
         deploy(agentXml("toolA", "toolB"));
 
-        when(llmOrchestrationService.call(any(), any(), any(), anyList()))
+        when(llmService.call(any(), any(), any(), anyList()))
                 .thenReturn(toolCallResponse("call-1", "toolA"))
                 .thenReturn(toolCallResponse("call-2", "toolB"))
                 .thenReturn(doneResponse());
@@ -147,7 +139,7 @@ class AgentOrchestrationIntegrationTest {
         // Step 3: toolB completes — LLM returns text, subprocess completes
         executeNextJob(processInstance);
 
-        verify(llmOrchestrationService, times(3)).call(any(), any(), any(), anyList());
+        verify(llmService, times(3)).call(any(), any(), any(), anyList());
         assertProcessEnded(processInstance);
     }
 
@@ -159,7 +151,7 @@ class AgentOrchestrationIntegrationTest {
     void parallelToolCalls_allCompleteBeforeNextLlmCall() {
         deploy(agentXml("toolA", "toolB"));
 
-        when(llmOrchestrationService.call(any(), any(), any(), anyList()))
+        when(llmService.call(any(), any(), any(), anyList()))
                 .thenReturn(parallelToolCallResponse(new ToolCallRequest("call-1", "toolA"),
                         new ToolCallRequest("call-2", "toolB")))
                 .thenReturn(doneResponse());
@@ -171,8 +163,8 @@ class AgentOrchestrationIntegrationTest {
 
         Execution adHocExec = adHocExecution(processInstance);
         assertThat(adHocExec).isNotNull();
-        assertThat(stateManager.isPendingToolCall(adHocExec.getId(), "call-1")).isTrue();
-        assertThat(stateManager.isPendingToolCall(adHocExec.getId(), "call-2")).isTrue();
+        assertThat(stateManager.isPendingToolCall(runtimeService, adHocExec.getId(), "call-1")).isTrue();
+        assertThat(stateManager.isPendingToolCall(runtimeService, adHocExec.getId(), "call-2")).isTrue();
 
         // Both tool activities run. Each completion fires a tool-completion job.
         // The first tool-completion job removes its ID from pending but doesn't
@@ -183,7 +175,7 @@ class AgentOrchestrationIntegrationTest {
         // The second tool-completion job clears pending and triggers the next LLM call.
         executeNextJob(processInstance);
 
-        verify(llmOrchestrationService, times(2)).call(any(), any(), any(), anyList());
+        verify(llmService, times(2)).call(any(), any(), any(), anyList());
         assertProcessEnded(processInstance);
     }
 
@@ -196,7 +188,7 @@ class AgentOrchestrationIntegrationTest {
         deploy(agentXml("toolA"));
 
         // LLM requests a tool that doesn't exist in the subprocess
-        when(llmOrchestrationService.call(any(), any(), any(), anyList()))
+        when(llmService.call(any(), any(), any(), anyList()))
                 .thenReturn(toolCallResponse("call-1", "nonExistentTool"))
                 .thenReturn(doneResponse());
 
@@ -211,7 +203,7 @@ class AgentOrchestrationIntegrationTest {
         // Step 2: Follow-up job — error result fed back to LLM, LLM returns text
         executeNextJob(processInstance);
 
-        verify(llmOrchestrationService, times(2)).call(any(), any(), any(), anyList());
+        verify(llmService, times(2)).call(any(), any(), any(), anyList());
         assertProcessEnded(processInstance);
     }
 
@@ -239,7 +231,7 @@ class AgentOrchestrationIntegrationTest {
     void inactiveExecution_orchestrationStepSkipped() {
         deploy(agentXml("toolA"));
 
-        when(llmOrchestrationService.call(any(), any(), any(), anyList()))
+        when(llmService.call(any(), any(), any(), anyList()))
                 .thenReturn(doneResponse());
 
         ProcessInstance processInstance = runtimeService.startProcessInstanceByKey(PROCESS_KEY);
@@ -257,7 +249,7 @@ class AgentOrchestrationIntegrationTest {
         }
 
         // LLM should only have been called once (the entry step)
-        verify(llmOrchestrationService, times(1)).call(any(), any(), any(), anyList());
+        verify(llmService, times(1)).call(any(), any(), any(), anyList());
     }
 
     // -----------------------------------------------------------------------
