@@ -20,12 +20,14 @@
       <groupId>org.finos.fluxnova.bpm</groupId>
       <artifactId>fluxnova-engine-plugins-ai-agent-orchestrator</artifactId>
       <version>${project.version}</version>
+      <scope>test</scope>
     </dependency>
 
     <dependency>
       <groupId>org.finos.fluxnova.bpm.springboot</groupId>
       <artifactId>fluxnova-bpm-spring-boot-starter</artifactId>
       <version>${fluxnova.version}</version>
+      <scope>test</scope>
     </dependency>
 
     <dependency>

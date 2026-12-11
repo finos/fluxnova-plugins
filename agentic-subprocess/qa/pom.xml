@@ -14,6 +14,10 @@
     <artifactId>fluxnova-engine-plugins-qa</artifactId>
     <packaging>pom</packaging>
     <name>Fluxnova Platform - engine plugins - QA</name>
+    <properties>
+        <!-- Test-only modules: never deployed (the release profile in ../pom.xml excludes them from the bundle) -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
     <modules>
         <module>agentic-subprocess/agentic-subprocess</module>
         <module>agentic-subprocess/agentic-llm-connector</module>

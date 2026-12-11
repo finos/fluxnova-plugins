@@ -23,5 +23,29 @@
         <module>agent-tool-invocation</module>
         <module>agent-orchestrator</module>
         <module>agentic-subprocess</module>
+        <module>qa</module>
     </modules>
+
+    <profiles>
+        <!-- Merges with the root pom's release profile. The qa modules are test-only and must not be published;
+             central-publishing-maven-plugin ignores maven.deploy.skip, so they are excluded from the bundle here. -->
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <configuration>
+                            <excludeArtifacts>
+                                <excludeArtifact>fluxnova-engine-plugins-qa</excludeArtifact>
+                                <excludeArtifact>fluxnova-engine-plugins-qa-agentic-subprocess</excludeArtifact>
+                                <excludeArtifact>fluxnova-engine-plugins-qa-agentic-llm-connector</excludeArtifact>
+                            </excludeArtifacts>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
