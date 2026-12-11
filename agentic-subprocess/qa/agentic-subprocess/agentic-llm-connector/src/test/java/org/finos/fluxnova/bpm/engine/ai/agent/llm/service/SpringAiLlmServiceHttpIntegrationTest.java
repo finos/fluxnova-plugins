@@ -63,12 +63,12 @@ class SpringAiLlmServiceHttpIntegrationTest {
                 // System prompt is the first message
                 .withRequestBody(matchingJsonPath("$.messages[0].role", equalTo("system")))
                 .withRequestBody(matchingJsonPath("$.messages[0].content", containing(config().systemPrompt())))
+                // Context system message (follows the system prompt, before history)
+                .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("system")))
+                .withRequestBody(matchingJsonPath("$.messages[1].content", containing("customerId = c-42")))
                 // User message
-                .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("user")))
-                .withRequestBody(matchingJsonPath("$.messages[1].content", equalTo("Run a credit check")))
-                // Context system message (appended last)
-                .withRequestBody(matchingJsonPath("$.messages[2].role", equalTo("system")))
-                .withRequestBody(matchingJsonPath("$.messages[2].content", containing("customerId = c-42")))
+                .withRequestBody(matchingJsonPath("$.messages[2].role", equalTo("user")))
+                .withRequestBody(matchingJsonPath("$.messages[2].content", equalTo("Run a credit check")))
                 // Tools array — verify the tool schema format on the wire
                 .withRequestBody(matchingJsonPath("$.tools[0].type", equalTo("function")))
                 .withRequestBody(matchingJsonPath("$.tools[0].function.name", equalTo("creditScoreCheck")))
@@ -112,19 +112,21 @@ class SpringAiLlmServiceHttpIntegrationTest {
 
         // Verify history messages are sent on the wire
         verify(postRequestedFor(urlEqualTo(CHAT_COMPLETIONS_PATH))
-                // messages[0] = system prompt
+                // messages[0] = system prompt, messages[1] = context
                 .withRequestBody(matchingJsonPath("$.messages[0].role", equalTo("system")))
-                // messages[1] = user
-                .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("user")))
-                .withRequestBody(matchingJsonPath("$.messages[1].content", equalTo("Run a credit check")))
-                // messages[2] = assistant with tool_calls
-                .withRequestBody(matchingJsonPath("$.messages[2].role", equalTo("assistant")))
-                .withRequestBody(matchingJsonPath("$.messages[2].tool_calls[0].id", equalTo("call_1")))
-                .withRequestBody(matchingJsonPath("$.messages[2].tool_calls[0].function.name", equalTo("creditScoreCheck")))
-                // messages[3] = tool result
-                .withRequestBody(matchingJsonPath("$.messages[3].role", equalTo("tool")))
-                .withRequestBody(matchingJsonPath("$.messages[3].tool_call_id", equalTo("call_1")))
-                .withRequestBody(matchingJsonPath("$.messages[3].content", equalTo("[750]")))
+                .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("system")))
+                .withRequestBody(matchingJsonPath("$.messages[1].content", containing("customerId = c-42")))
+                // messages[2] = user
+                .withRequestBody(matchingJsonPath("$.messages[2].role", equalTo("user")))
+                .withRequestBody(matchingJsonPath("$.messages[2].content", equalTo("Run a credit check")))
+                // messages[3] = assistant with tool_calls
+                .withRequestBody(matchingJsonPath("$.messages[3].role", equalTo("assistant")))
+                .withRequestBody(matchingJsonPath("$.messages[3].tool_calls[0].id", equalTo("call_1")))
+                .withRequestBody(matchingJsonPath("$.messages[3].tool_calls[0].function.name", equalTo("creditScoreCheck")))
+                // messages[4] = tool result
+                .withRequestBody(matchingJsonPath("$.messages[4].role", equalTo("tool")))
+                .withRequestBody(matchingJsonPath("$.messages[4].tool_call_id", equalTo("call_1")))
+                .withRequestBody(matchingJsonPath("$.messages[4].content", equalTo("[750]")))
         );
 
         // No tool calls
