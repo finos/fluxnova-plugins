@@ -88,7 +88,8 @@ public class AgentOrchestratorAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public AgentOrchestratorEnginePlugin agentOrchestratorEnginePlugin(
-            AdHocAgentOrchestrationParseListener parseListener) {
-        return new AgentOrchestratorEnginePlugin(parseListener);
+            AdHocAgentOrchestrationParseListener parseListener,
+            AgentOrchestrationJobHandler agentOrchestrationJobHandler) {
+        return new AgentOrchestratorEnginePlugin(parseListener, agentOrchestrationJobHandler);
     }
 }
