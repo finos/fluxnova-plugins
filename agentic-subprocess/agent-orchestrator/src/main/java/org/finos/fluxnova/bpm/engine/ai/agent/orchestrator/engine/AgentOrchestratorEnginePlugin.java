@@ -20,7 +20,7 @@ public class AgentOrchestratorEnginePlugin extends AbstractProcessEnginePlugin {
 
     public AgentOrchestratorEnginePlugin(BpmnParseListener parseListener, AgentOrchestrationJobHandler jobHandler) {
         this.parseListener = parseListener;
-        this.jobHandler = jobHandler;
+        this.jobHandler = Objects.requireNonNull(jobHandler, "jobHandler");
     }
 
     @Override
