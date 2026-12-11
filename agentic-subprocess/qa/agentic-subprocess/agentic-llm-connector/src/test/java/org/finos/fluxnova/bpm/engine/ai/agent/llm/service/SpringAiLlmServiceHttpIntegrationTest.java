@@ -13,11 +13,8 @@ import org.finos.fluxnova.bpm.engine.shared.model.LlmResponse;
 import org.finos.fluxnova.bpm.engine.shared.model.ToolCallRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.ai.openai.api.OpenAiApi;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.RestClient;
+import org.springframework.ai.openai.OpenAiChatOptions;
 
-import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -188,19 +185,13 @@ class SpringAiLlmServiceHttpIntegrationTest {
     }
 
     private SpringAiLlmService buildService(WireMockRuntimeInfo wmInfo) {
-        RestClient.Builder restClientBuilder = RestClient.builder()
-                .requestFactory(new JdkClientHttpRequestFactory(
-                        HttpClient.newBuilder()
-                                .version(HttpClient.Version.HTTP_1_1)
-                                .build()));
-
-        OpenAiApi api = OpenAiApi.builder()
-                .baseUrl(wmInfo.getHttpBaseUrl())
-                .apiKey("test-key")
-                .restClientBuilder(restClientBuilder)
-                .build();
         OpenAiChatModel chatModel = OpenAiChatModel.builder()
-                .openAiApi(api)
+                .options(OpenAiChatOptions.builder()
+                        .baseUrl(wmInfo.getHttpBaseUrl() + "/v1")   // openai-java appends /chat/completions
+                        .apiKey("test-key")
+                        .model("gpt-4")
+                        .maxRetries(0)                               // fail fast, no retry noise
+                        .build())
                 .build();
 
         AgentProviderRegistry registry = new AgentProviderRegistry(() -> Map.of("openai", chatModel));
