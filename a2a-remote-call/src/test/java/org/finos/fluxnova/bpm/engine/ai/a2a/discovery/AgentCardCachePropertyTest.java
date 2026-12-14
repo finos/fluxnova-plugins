@@ -1,6 +1,7 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.discovery;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import net.jqwik.api.*;
@@ -26,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class AgentCardCachePropertyTest {
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().build();
 
     private WireMockServer wireMockServer;
 

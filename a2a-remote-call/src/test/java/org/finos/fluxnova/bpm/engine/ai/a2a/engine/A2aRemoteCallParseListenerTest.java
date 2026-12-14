@@ -1,6 +1,7 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.engine;
 
 import org.finos.fluxnova.bpm.engine.BpmnParseException;
+import org.finos.fluxnova.bpm.engine.ai.a2a.discovery.AgentCardPrefetcher;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aRemoteCallConfig;
 import org.finos.fluxnova.bpm.engine.ai.a2a.service.A2aInvocationService;
 import org.finos.fluxnova.bpm.engine.impl.pvm.process.ActivityImpl;
@@ -47,7 +48,7 @@ class A2aRemoteCallParseListenerTest {
 
     @BeforeEach
     void setUp() {
-        listener = new A2aRemoteCallParseListener(invocationService);
+        listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
     }
 
     // ========================================================================
@@ -236,7 +237,7 @@ class A2aRemoteCallParseListenerTest {
             when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(configElement);
             when(element.attribute("id")).thenReturn("task1");
             when(configElement.attribute("url")).thenReturn("http://example.com/agent");
-            when(configElement.attribute("prompt")).thenReturn(null);
+            when(configElement.attribute("prompt")).thenReturn("Investigate the case");
             when(configElement.attribute("name")).thenReturn("Agent");
             when(configElement.attribute("description")).thenReturn("");
             when(configElement.attribute("agent-ref")).thenReturn("ref");
@@ -260,7 +261,7 @@ class A2aRemoteCallParseListenerTest {
             when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(configElement);
             when(element.attribute("id")).thenReturn("task1");
             when(configElement.attribute("url")).thenReturn("http://example.com/agent");
-            when(configElement.attribute("prompt")).thenReturn(null);
+            when(configElement.attribute("prompt")).thenReturn("Investigate the case");
             when(configElement.attribute("name")).thenReturn("Agent");
             when(configElement.attribute("description")).thenReturn(null);
             when(configElement.attribute("agent-ref")).thenReturn("ref");
@@ -277,17 +278,21 @@ class A2aRemoteCallParseListenerTest {
     // ========================================================================
 
     @Nested
-    @DisplayName("Missing extensionElements skips")
+    @DisplayName("Missing extensionElements fails fast")
     class MissingExtensionElements {
 
         @Test
-        @DisplayName("should skip when extensionElements is null")
-        void noExtensionElementsSkips() {
+        @DisplayName("should throw BpmnParseException when extensionElements is null")
+        void noExtensionElementsThrows() {
             Element element = mockServiceTaskElement("a2a-remote");
+            when(element.attribute("id")).thenReturn("task1");
             when(element.element("extensionElements")).thenReturn(null);
 
-            listener.parseServiceTask(element, scope, activity);
+            BpmnParseException exception = assertThrows(BpmnParseException.class,
+                    () -> listener.parseServiceTask(element, scope, activity));
 
+            assertTrue(exception.getMessage().contains("task1"));
+            assertTrue(exception.getMessage().contains("extensionElements"));
             verify(activity, never()).setProperty(any(), any());
             verify(activity, never()).setActivityBehavior(any());
         }
@@ -298,20 +303,24 @@ class A2aRemoteCallParseListenerTest {
     // ========================================================================
 
     @Nested
-    @DisplayName("Missing config element skips")
+    @DisplayName("Missing config element fails fast")
     class MissingConfigElement {
 
         @Test
-        @DisplayName("should skip when a2a-remote:config element is missing")
-        void noConfigElementSkips() {
+        @DisplayName("should throw BpmnParseException when a2a-remote:config element is missing")
+        void noConfigElementThrows() {
             Element element = mockServiceTaskElement("a2a-remote");
             Element extensionElements = mock(Element.class);
 
+            when(element.attribute("id")).thenReturn("task1");
             when(element.element("extensionElements")).thenReturn(extensionElements);
             when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(null);
 
-            listener.parseServiceTask(element, scope, activity);
+            BpmnParseException exception = assertThrows(BpmnParseException.class,
+                    () -> listener.parseServiceTask(element, scope, activity));
 
+            assertTrue(exception.getMessage().contains("task1"));
+            assertTrue(exception.getMessage().contains("a2a-remote:config"));
             verify(activity, never()).setProperty(any(), any());
             verify(activity, never()).setActivityBehavior(any());
         }
@@ -336,7 +345,7 @@ class A2aRemoteCallParseListenerTest {
             when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(configElement);
             when(element.attribute("id")).thenReturn("task1");
             when(configElement.attribute("url")).thenReturn("http://example.com/agent");
-            when(configElement.attribute("prompt")).thenReturn(null);
+            when(configElement.attribute("prompt")).thenReturn("Investigate the case");
             when(configElement.attribute("name")).thenReturn("Agent");
             when(configElement.attribute("description")).thenReturn("Description");
             when(configElement.attribute("agent-ref")).thenReturn("ref");
@@ -360,7 +369,7 @@ class A2aRemoteCallParseListenerTest {
             when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(configElement);
             when(element.attribute("id")).thenReturn("task1");
             when(configElement.attribute("url")).thenReturn("http://example.com/agent");
-            when(configElement.attribute("prompt")).thenReturn(null);
+            when(configElement.attribute("prompt")).thenReturn("Investigate the case");
             when(configElement.attribute("name")).thenReturn("Agent");
             when(configElement.attribute("description")).thenReturn("Description");
             when(configElement.attribute("agent-ref")).thenReturn("ref");
@@ -384,7 +393,7 @@ class A2aRemoteCallParseListenerTest {
             when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(configElement);
             when(element.attribute("id")).thenReturn("task1");
             when(configElement.attribute("url")).thenReturn("http://example.com/agent");
-            when(configElement.attribute("prompt")).thenReturn(null);
+            when(configElement.attribute("prompt")).thenReturn("Investigate the case");
             when(configElement.attribute("name")).thenReturn("Agent");
             when(configElement.attribute("description")).thenReturn("Description");
             when(configElement.attribute("agent-ref")).thenReturn("ref");
@@ -420,7 +429,7 @@ class A2aRemoteCallParseListenerTest {
             when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(configElement);
             when(element.attribute("id")).thenReturn("task1");
             when(configElement.attribute("url")).thenReturn("http://example.com/agent");
-            when(configElement.attribute("prompt")).thenReturn(null);
+            when(configElement.attribute("prompt")).thenReturn("Investigate the case");
             when(configElement.attribute("name")).thenReturn("Agent");
             when(configElement.attribute("description")).thenReturn("Description");
             when(configElement.attribute("agent-ref")).thenReturn("ref");
@@ -431,6 +440,234 @@ class A2aRemoteCallParseListenerTest {
             verify(activity).setProperty(eq("a2aRemoteCallConfig"), any(A2aRemoteCallConfig.class));
             verify(activity, never()).setActivityBehavior(any());
         }
+    }
+
+    // ========================================================================
+    // Prompt required outside an ad-hoc subprocess (fails fast at deployment)
+    // ========================================================================
+
+    @Nested
+    @DisplayName("Prompt required outside ad-hoc subprocess")
+    class PromptRequiredOutsideAdHoc {
+
+        private final org.finos.fluxnova.bpm.engine.impl.pvm.process.ProcessDefinitionImpl processDefinition =
+                new org.finos.fluxnova.bpm.engine.impl.pvm.process.ProcessDefinitionImpl("p:1:1");
+
+        @Test
+        @DisplayName("should throw when prompt is null on a process-level task")
+        void nullPromptAtProcessLevelThrows() {
+            Element element = mockElementWithPrompt(null);
+
+            BpmnParseException exception = assertThrows(BpmnParseException.class,
+                    () -> listener.parseServiceTask(element, processDefinition, activity));
+
+            assertTrue(exception.getMessage().contains("task1"));
+            assertTrue(exception.getMessage().contains("prompt"));
+            verify(activity, never()).setProperty(any(), any());
+            verify(activity, never()).setActivityBehavior(any());
+        }
+
+        @Test
+        @DisplayName("should throw when prompt is blank on a process-level task")
+        void blankPromptAtProcessLevelThrows() {
+            Element element = mockElementWithPrompt("   ");
+
+            assertThrows(BpmnParseException.class,
+                    () -> listener.parseServiceTask(element, processDefinition, activity));
+        }
+
+        @Test
+        @DisplayName("should throw when prompt is missing inside a regular (non ad-hoc) subprocess")
+        void nullPromptInEmbeddedSubProcessThrows() {
+            ActivityImpl subProcess = processDefinition.createActivity("sub");
+            subProcess.setProperty("type", "subProcess");
+            Element element = mockElementWithPrompt(null);
+
+            assertThrows(BpmnParseException.class,
+                    () -> listener.parseServiceTask(element, subProcess, activity));
+        }
+
+        @Test
+        @DisplayName("should accept missing prompt for an agent tool directly inside an ad-hoc subprocess")
+        void nullPromptInAdHocSubProcessAccepted() {
+            ActivityImpl adHoc = processDefinition.createActivity("agentScope");
+            adHoc.setProperty("type", "adHocSubProcess");
+            Element element = mockElementWithPrompt(null);
+
+            listener.parseServiceTask(element, adHoc, activity);
+
+            var configCaptor = org.mockito.ArgumentCaptor.forClass(A2aRemoteCallConfig.class);
+            verify(activity).setProperty(eq("a2aRemoteCallConfig"), configCaptor.capture());
+            assertNull(configCaptor.getValue().prompt());
+            verify(activity).setActivityBehavior(any(A2aRemoteCallActivityBehaviour.class));
+        }
+
+        @Test
+        @DisplayName("should accept a non-blank prompt on a process-level task")
+        void promptAtProcessLevelAccepted() {
+            Element element = mockElementWithPrompt("Investigate ${caseId}");
+
+            listener.parseServiceTask(element, processDefinition, activity);
+
+            verify(activity).setActivityBehavior(any(A2aRemoteCallActivityBehaviour.class));
+        }
+
+        private Element mockElementWithPrompt(String prompt) {
+            Element element = mockServiceTaskElement("a2a-remote");
+            Element extensionElements = mock(Element.class);
+            Element configElement = mock(Element.class);
+
+            when(element.element("extensionElements")).thenReturn(extensionElements);
+            when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(configElement);
+            when(element.attribute("id")).thenReturn("task1");
+            when(configElement.attribute("url")).thenReturn("http://example.com/agent");
+            when(configElement.attribute("prompt")).thenReturn(prompt);
+            lenient().when(configElement.attribute("name")).thenReturn("Agent");
+            lenient().when(configElement.attribute("description")).thenReturn("Description");
+            lenient().when(configElement.attribute("agent-ref")).thenReturn("ref");
+            lenient().when(configElement.attribute("timeout")).thenReturn(null);
+            return element;
+        }
+    }
+
+    // ========================================================================
+    // Wait state, result variable and agent card prefetch
+    // ========================================================================
+
+    @Nested
+    @DisplayName("Wait-state behaviour, no forced asyncBefore")
+    class NoForcedAsyncBefore {
+
+        @Test
+        @DisplayName("should not change asyncBefore: the call runs after commit, not in the transaction")
+        void doesNotTouchAsyncBefore() {
+            mockValidConfig("http://example.com/agent", "ref");
+
+            listener.parseServiceTask(validElement, scope, activity);
+
+            verify(activity).setActivityBehavior(any(A2aRemoteCallActivityBehaviour.class));
+            verify(activity, never()).setAsyncBefore(anyBoolean(), anyBoolean());
+            verify(activity, never()).setAsyncBefore(anyBoolean());
+        }
+
+        @Test
+        @DisplayName("should keep a modeler-declared asyncBefore on a real activity")
+        void keepsModelerAsyncBefore() {
+            mockValidConfig("http://example.com/agent", "ref");
+            ActivityImpl realActivity = new ActivityImpl(
+                    "task1", new org.finos.fluxnova.bpm.engine.impl.pvm.process.ProcessDefinitionImpl("p:1:1"));
+            realActivity.setAsyncBefore(true, false);
+            // BpmnParse installs this hook; any later change to asyncBefore would go through it.
+            boolean[] hookCalled = {false};
+            realActivity.setDelegateAsyncBeforeUpdate((asyncBefore, exclusive) -> hookCalled[0] = true);
+
+            listener.parseServiceTask(validElement, scope, realActivity);
+
+            assertTrue(realActivity.isAsyncBefore());
+            assertFalse(hookCalled[0], "the listener must not change the modeler's async settings");
+            assertInstanceOf(A2aRemoteCallActivityBehaviour.class, realActivity.getActivityBehavior());
+        }
+    }
+
+    @Nested
+    @DisplayName("Result variable")
+    class ResultVariableAttribute {
+
+        @Test
+        @DisplayName("should store the configured resultVariable")
+        void storesConfiguredResultVariable() {
+            mockValidConfig("http://example.com/agent", "ref");
+            when(configElement.attribute("resultVariable", null)).thenReturn(" amlVerdict ");
+
+            listener.parseServiceTask(validElement, scope, activity);
+
+            var captor = org.mockito.ArgumentCaptor.forClass(A2aRemoteCallConfig.class);
+            verify(activity).setProperty(eq("a2aRemoteCallConfig"), captor.capture());
+            assertEquals("amlVerdict", captor.getValue().resultVariable());
+            assertEquals("amlVerdict", captor.getValue().resultVariableOrDefault("task1"));
+        }
+
+        @Test
+        @DisplayName("should default to <activityId>Result when resultVariable is absent")
+        void defaultsResultVariable() {
+            mockValidConfig("http://example.com/agent", "ref");
+
+            listener.parseServiceTask(validElement, scope, activity);
+
+            var captor = org.mockito.ArgumentCaptor.forClass(A2aRemoteCallConfig.class);
+            verify(activity).setProperty(eq("a2aRemoteCallConfig"), captor.capture());
+            assertNull(captor.getValue().resultVariable());
+            assertEquals("task1Result", captor.getValue().resultVariableOrDefault("task1"));
+        }
+    }
+
+    @Nested
+    @DisplayName("Agent card prefetch")
+    class AgentCardPrefetch {
+
+        private final org.finos.fluxnova.bpm.engine.impl.pvm.process.ProcessDefinitionImpl processDefinition =
+                new org.finos.fluxnova.bpm.engine.impl.pvm.process.ProcessDefinitionImpl("p:1:1");
+
+        private ActivityImpl adHocScope() {
+            ActivityImpl adHoc = processDefinition.createActivity("agentScope");
+            adHoc.setProperty("type", "adHocSubProcess");
+            return adHoc;
+        }
+
+        @Test
+        @DisplayName("should prefetch the card of an agent tool with a literal URL")
+        void prefetchesLiteralUrlAgentTool() {
+            AgentCardPrefetcher prefetcher = mock(AgentCardPrefetcher.class);
+            mockValidConfig("http://host/agent/tasks/send", "aml-agent");
+
+            new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), prefetcher)
+                    .parseServiceTask(validElement, adHocScope(), activity);
+
+            verify(prefetcher).prefetch("http://host/agent/tasks/send", "aml-agent");
+        }
+
+        @Test
+        @DisplayName("should not prefetch when the URL is an expression")
+        void noPrefetchForElUrl() {
+            AgentCardPrefetcher prefetcher = mock(AgentCardPrefetcher.class);
+            mockValidConfig("${amlAgentUrl}", "aml-agent");
+
+            new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), prefetcher)
+                    .parseServiceTask(validElement, adHocScope(), activity);
+
+            verifyNoInteractions(prefetcher);
+        }
+
+        @Test
+        @DisplayName("should not prefetch for a standalone task (cards only describe agent tools)")
+        void noPrefetchForStandaloneTask() {
+            AgentCardPrefetcher prefetcher = mock(AgentCardPrefetcher.class);
+            mockValidConfig("http://host/agent", "aml-agent");
+
+            new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), prefetcher)
+                    .parseServiceTask(validElement, processDefinition, activity);
+
+            verifyNoInteractions(prefetcher);
+        }
+    }
+
+    private Element validElement;
+    private Element configElement;
+
+    private void mockValidConfig(String url, String agentRef) {
+        validElement = mockServiceTaskElement("a2a-remote");
+        Element extensionElements = mock(Element.class);
+        configElement = mock(Element.class);
+
+        when(validElement.element("extensionElements")).thenReturn(extensionElements);
+        when(extensionElements.elementNS(any(Namespace.class), eq("config"))).thenReturn(configElement);
+        when(validElement.attribute("id")).thenReturn("task1");
+        when(configElement.attribute("url")).thenReturn(url);
+        when(configElement.attribute("prompt")).thenReturn("Investigate the case");
+        when(configElement.attribute("name")).thenReturn("Agent");
+        when(configElement.attribute("description")).thenReturn("Description");
+        when(configElement.attribute("agent-ref")).thenReturn(agentRef);
+        when(configElement.attribute("timeout")).thenReturn(null);
     }
 
     // ========================================================================

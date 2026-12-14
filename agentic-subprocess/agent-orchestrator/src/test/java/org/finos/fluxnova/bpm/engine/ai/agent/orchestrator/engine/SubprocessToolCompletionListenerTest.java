@@ -95,5 +95,26 @@ class SubprocessToolCompletionListenerTest {
             assertEquals(ACTIVITY_ID, config.toolResult().toolElementId());
             assertNull(config.toolResult().errorMessage());
         }
+
+        @Test
+        void notify_whenActivityReportedToolError_createsErrorResult() {
+            stubToolCallExecution();
+            when(execution.getVariable("_agentToolError")).thenReturn("Remote agent unavailable");
+            when(commandContext.getJobManager()).thenReturn(jobManager);
+
+            try (MockedStatic<Context> contextMock = mockStatic(Context.class)) {
+                contextMock.when(Context::getCommandContext).thenReturn(commandContext);
+                listener.notify(execution);
+            }
+
+            ArgumentCaptor<MessageEntity> captor = ArgumentCaptor.forClass(MessageEntity.class);
+            verify(jobManager).insertAndHintJobExecutor(captor.capture());
+
+            AgentOrchestrationConfig config = AgentOrchestrationConfig
+                    .fromCanonicalString(captor.getValue().getJobHandlerConfigurationRaw());
+            assertTrue(config.toolResult().isError());
+            assertEquals(TOOL_CALL_ID, config.toolResult().toolCallId());
+            assertEquals("Remote agent unavailable", config.toolResult().errorMessage());
+        }
     }
 }

@@ -148,6 +148,70 @@ class AgentOrchestrationJobHandlerTest {
         }
 
         @Nested
+        class CatalogueEnrichment {
+
+                private ResolvedContext resolvedContext;
+
+                @BeforeEach
+                void setUpTurn() {
+                        stubActiveServices();
+                        stubActiveExecution();
+                        stubRegistries();
+                        stubEmptyState();
+                        resolvedContext = new ResolvedContext(Map.of());
+                        when(contextResolver.resolve(runtimeService, SCOPE_EXECUTION_ID, contextSpec))
+                                        .thenReturn(resolvedContext);
+                }
+
+                private AgentOrchestrationJobHandler handlerWith(
+                                List<org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.AgentToolCatalogueEnricher> enrichers) {
+                        return new AgentOrchestrationJobHandler(agentConfigRegistry,
+                                        toolCatalogueRegistry, contextSpecRegistry, contextResolver,
+                                        llmService, toolInvocationService, stateManager,
+                                        terminationHandler, enrichers);
+                }
+
+                @Test
+                void execute_appliesEnrichersInOrder_andSendsEnrichedCatalogueToLlm() {
+                        AgentToolCatalogue afterFirst = new AgentToolCatalogue(PROC_DEF_ID, ELEMENT_ID,
+                                        List.of(new AgentToolEntry("taskA", "first", null, Set.of(), Set.of())));
+                        AgentToolCatalogue afterSecond = new AgentToolCatalogue(PROC_DEF_ID, ELEMENT_ID,
+                                        List.of(new AgentToolEntry("taskA", "second", null, Set.of(), Set.of())));
+                        when(llmService.call(eq(agentConfig), eq(afterSecond), eq(resolvedContext), anyList()))
+                                        .thenReturn(new LlmResponse("Done", List.of(), List.of(
+                                                        ConversationEntry.assistant("Done", List.of()))));
+
+                        handlerWith(List.of(
+                                        (catalogue, scope) -> {
+                                                assertSame(toolCatalogue, catalogue);
+                                                assertSame(execution, scope);
+                                                return afterFirst;
+                                        },
+                                        (catalogue, scope) -> {
+                                                assertSame(afterFirst, catalogue);
+                                                return afterSecond;
+                                        }))
+                                        .execute(AgentOrchestrationConfig.forEntry(), execution, commandContext, null);
+
+                        verify(llmService).call(eq(agentConfig), eq(afterSecond), eq(resolvedContext), anyList());
+                }
+
+                @Test
+                void execute_whenEnricherFails_skipsItAndKeepsCatalogue() {
+                        when(llmService.call(eq(agentConfig), eq(toolCatalogue), eq(resolvedContext), anyList()))
+                                        .thenReturn(new LlmResponse("Done", List.of(), List.of(
+                                                        ConversationEntry.assistant("Done", List.of()))));
+
+                        handlerWith(List.of((catalogue, scope) -> {
+                                throw new IllegalStateException("plugin bug");
+                        })).execute(AgentOrchestrationConfig.forEntry(), execution, commandContext, null);
+
+                        verify(llmService).call(eq(agentConfig), eq(toolCatalogue), eq(resolvedContext), anyList());
+                        verify(terminationHandler).complete(runtimeService, SCOPE_EXECUTION_ID);
+                }
+        }
+
+        @Nested
         class EntryPath {
 
                 @BeforeEach

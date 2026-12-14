@@ -23,6 +23,25 @@
         <dependency>
             <groupId>org.finos.fluxnova.bpm</groupId>
             <artifactId>fluxnova-engine</artifactId>
+            <version>${fluxnova.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!--
+          Agentic subprocess extension points (AgentToolEntryContributor, AgentToolCatalogueEnricher,
+          AgentToolVariables). "provided": A2A works without the agentic subprocess; the integration
+          (A2aAgenticAutoConfiguration) activates only when the agentic subprocess is on the classpath.
+        -->
+        <dependency>
+            <groupId>org.finos.fluxnova.bpm</groupId>
+            <artifactId>fluxnova-engine-plugins-shared</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.finos.fluxnova.bpm</groupId>
+            <artifactId>fluxnova-engine-plugins-ai-agent-tool-context-discovery</artifactId>
+            <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>
 
@@ -40,9 +59,9 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- Jackson (provided by Spring Boot at runtime) -->
+        <!-- Jackson 3 (provided by Spring Boot 4 at runtime; version managed by spring-boot-dependencies) -->
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
             <scope>provided</scope>
         </dependency>
@@ -71,6 +90,13 @@
             <groupId>org.wiremock</groupId>
             <artifactId>wiremock-standalone</artifactId>
             <version>3.13.0</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- In-memory database for the engine-backed integration tests -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
 

@@ -57,15 +57,15 @@ class AgentStateManagerTest {
 
                         stateManager.saveHistory(runtimeService, EXECUTION_ID, history);
 
-                        ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
+                        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
                         verify(runtimeService).setVariableLocal(eq(EXECUTION_ID),
                                         eq("_agentConversationHistory"), captor.capture());
 
-                        byte[] bytes = captor.getValue();
-                        assertNotNull(bytes);
+                        String json = captor.getValue();
+                        assertNotNull(json);
 
                         when(runtimeService.getVariableLocal(EXECUTION_ID,
-                                        "_agentConversationHistory")).thenReturn(bytes);
+                                        "_agentConversationHistory")).thenReturn(json);
 
                         List<ConversationEntry> loaded = stateManager.loadHistory(runtimeService, EXECUTION_ID);
                         assertEquals(2, loaded.size());

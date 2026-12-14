@@ -2,7 +2,6 @@ package org.finos.fluxnova.bpm.engine.ai.agent.llm.tool;
 
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolCatalogue;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolEntry;
-import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolType;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.metadata.ToolMetadata;
@@ -16,7 +15,8 @@ import java.util.stream.Collectors;
  * Converts an {@link AgentToolCatalogue} into Spring AI {@link ToolCallback} instances
  * for inclusion in the LLM call.
  *
- * <p>Tools have <strong>no LLM-provided parameters</strong>: the input schema is the empty
+ * <p>A tool's input schema is {@link AgentToolEntry#inputSchema()} when set; otherwise the
+ * tool has <strong>no LLM-provided parameters</strong> and the input schema is the empty
  * object schema. Tool descriptions are augmented with structural pre/postcondition hints
  * derived from {@code reads} / {@code writes} so the LLM can reason about ordering. The
  * returned callbacks throw on invocation — Spring AI's internal tool execution must be
@@ -26,9 +26,6 @@ import java.util.stream.Collectors;
 public class AgentToolSchemaConverter {
 
     private static final String EMPTY_OBJECT_SCHEMA = "{\"type\":\"object\",\"properties\":{}}";
-
-    private static final String REMOTE_AGENT_SCHEMA =
-            "{\"type\":\"object\",\"properties\":{\"prompt\":{\"type\":\"string\"}},\"required\":[\"prompt\"]}";
 
     /**
      * Converts all tools in the catalogue to Spring AI {@link ToolCallback} instances.
@@ -45,8 +42,8 @@ public class AgentToolSchemaConverter {
     }
 
     private ToolCallback toCallback(AgentToolEntry tool) {
-        String schema = tool.type() == AgentToolType.REMOTE_AGENT
-                ? REMOTE_AGENT_SCHEMA
+        String schema = tool.inputSchema() != null && !tool.inputSchema().isBlank()
+                ? tool.inputSchema()
                 : EMPTY_OBJECT_SCHEMA;
 
         ToolDefinition definition = ToolDefinition.builder()

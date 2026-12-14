@@ -1,1 +1,2 @@
 org.finos.fluxnova.bpm.engine.ai.a2a.autoconfigure.A2aRemoteCallAutoConfiguration
+org.finos.fluxnova.bpm.engine.ai.a2a.autoconfigure.A2aAgenticAutoConfiguration

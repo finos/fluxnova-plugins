@@ -1,5 +1,8 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.integration;
 
+import org.finos.fluxnova.bpm.engine.ai.a2a.discovery.AgentCardPrefetcher;
+import org.finos.fluxnova.bpm.engine.ai.a2a.engine.A2aRemoteCallExecutor;
+
 import org.finos.fluxnova.bpm.engine.ai.a2a.engine.A2aRemoteCallActivityBehaviour;
 import org.finos.fluxnova.bpm.engine.ai.a2a.engine.A2aRemoteCallParseListener;
 import org.finos.fluxnova.bpm.engine.ai.a2a.service.A2aInvocationService;
@@ -58,7 +61,7 @@ class A2aOldPatternRejectedTest {
 
     @BeforeEach
     void setUp() {
-        parseListener = new A2aRemoteCallParseListener(invocationService);
+        parseListener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
         processDefinition = new ProcessDefinitionImpl("oldPatternProcess:1:1");
     }
 
@@ -74,6 +77,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Service task with fluxnova:type='a2a-remote-call' does NOT get behaviour attached")
         void oldTypeDiscriminator_noBehaviourAttached() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
             ActivityImpl activity = adHocScope.createActivity("amlAgent");
             activity.setProperty("name", "AML Investigation Agent");
 
@@ -93,6 +97,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Service task with fluxnova:type='a2a-remote-call' does NOT get config stored")
         void oldTypeDiscriminator_noConfigStored() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
             ActivityImpl activity = adHocScope.createActivity("amlAgent");
             activity.setProperty("name", "AML Investigation Agent");
 
@@ -110,6 +115,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Service task with fluxnova:type='a2a-remote-call' is completely ignored — early return at type check")
         void oldTypeDiscriminator_ignoredEvenWithValidConfig() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
             ActivityImpl a2aOldActivity = adHocScope.createActivity("sanctionsAgent");
             a2aOldActivity.setProperty("name", "Sanctions Screening Agent");
 
@@ -132,6 +138,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Contrast: new 'a2a-remote' type IS recognized while old 'a2a-remote-call' is not")
         void newTypeRecognized_oldTypeNot() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
 
             // Old pattern service task
             ActivityImpl oldActivity = adHocScope.createActivity("oldAgent");
@@ -190,6 +197,64 @@ class A2aOldPatternRejectedTest {
         }
 
         @Test
+        @DisplayName("Parsing an ad-hoc subprocess carrying <a2a-remote:agents> is ignored: no exception, no config, no behaviour")
+        void adHocSubProcessWithAgentsBlock_isIgnored() {
+            ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
+
+            // Ad-hoc subprocess element whose extensionElements hold the old <a2a-remote:agents> block
+            Element subProcessElement = mock(Element.class);
+            Element extensionElements = mock(Element.class);
+            Element agentsElement = mock(Element.class);
+            Element agentElement = mock(Element.class);
+            lenient().when(subProcessElement.attribute("id")).thenReturn("agentScope");
+            lenient().when(subProcessElement.element("extensionElements")).thenReturn(extensionElements);
+            lenient().when(extensionElements.elementNS(any(Namespace.class), eq("agents")))
+                    .thenReturn(agentsElement);
+            lenient().when(agentsElement.elementsNS(any(Namespace.class), eq("agent")))
+                    .thenReturn(java.util.List.of(agentElement));
+            lenient().when(agentElement.attribute("id")).thenReturn("amlAgent");
+            lenient().when(agentElement.attribute("url")).thenReturn("http://localhost:8085");
+
+            // Deployment path: the listener is invoked for the subprocess (inherited no-op callbacks)
+            assertDoesNotThrow(() -> parseListener.parseSubProcess(subProcessElement, processDefinition, adHocScope));
+
+            // The <a2a-remote:agents> block must never be read
+            verify(extensionElements, never()).elementNS(any(Namespace.class), eq("agents"));
+            verifyNoInteractions(agentsElement, agentElement, invocationService);
+
+            // Nothing registered or attached
+            assertNull(adHocScope.getActivityBehavior(), "No behaviour must be attached to the subprocess");
+            assertNull(adHocScope.getProperty(CONFIG_PROPERTY_KEY), "No remote agent config must be stored");
+            assertTrue(adHocScope.getActivities().isEmpty(),
+                    "No remote agent activities may be created from <a2a-remote:agents>");
+        }
+
+        @Test
+        @DisplayName("Ad-hoc subprocess with legacy <a2a-remote:agents> and a new a2a-remote task: only the task is parsed")
+        void legacyAgentsBlock_doesNotAffectNewServiceTaskInSameScope() {
+            ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
+            ActivityImpl newActivity = adHocScope.createActivity("newAgent");
+            newActivity.setProperty("name", "New Agent");
+
+            Element subProcessElement = mock(Element.class);
+            Element newElement = mockServiceTaskWithType("a2a-remote", "newAgent",
+                    "http://localhost:8085/tasks/send", "new-agent",
+                    "New Agent", "New desc.", null);
+
+            assertDoesNotThrow(() -> {
+                parseListener.parseSubProcess(subProcessElement, processDefinition, adHocScope);
+                parseListener.parseServiceTask(newElement, adHocScope, newActivity);
+            });
+
+            verifyNoInteractions(subProcessElement);
+            assertNull(adHocScope.getProperty(CONFIG_PROPERTY_KEY));
+            assertNotNull(newActivity.getProperty(CONFIG_PROPERTY_KEY));
+            assertInstanceOf(A2aRemoteCallActivityBehaviour.class, newActivity.getActivityBehavior());
+        }
+
+        @Test
         @DisplayName("Only parseServiceTask is overridden — confirming single entry point")
         void parseListener_onlyOverridesParseServiceTask() {
             // Verify that parseServiceTask is the only BPMN parse method declared
@@ -220,6 +285,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Type 'external' does not trigger A2A config extraction")
         void externalType_noA2aProcessing() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
             ActivityImpl activity = adHocScope.createActivity("externalTask");
             activity.setProperty("name", "External Worker Task");
 
@@ -236,6 +302,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Null type does not trigger A2A config extraction")
         void nullType_noA2aProcessing() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
             ActivityImpl activity = adHocScope.createActivity("plainTask");
             activity.setProperty("name", "Plain Task");
 
@@ -252,6 +319,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Empty string type does not trigger A2A config extraction")
         void emptyType_noA2aProcessing() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
             ActivityImpl activity = adHocScope.createActivity("emptyTypeTask");
             activity.setProperty("name", "Empty Type Task");
 
@@ -268,6 +336,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Case-sensitive: 'A2A-REMOTE' (uppercase) does not match")
         void uppercaseType_noA2aProcessing() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
             ActivityImpl activity = adHocScope.createActivity("upperTask");
             activity.setProperty("name", "Upper Task");
 
@@ -284,6 +353,7 @@ class A2aOldPatternRejectedTest {
         @DisplayName("Case-sensitive: 'A2a-Remote-Call' (mixed case) does not match")
         void mixedCaseOldType_noA2aProcessing() {
             ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+            adHocScope.setProperty("type", "adHocSubProcess");
             ActivityImpl activity = adHocScope.createActivity("mixedCaseTask");
             activity.setProperty("name", "Mixed Case Task");
 

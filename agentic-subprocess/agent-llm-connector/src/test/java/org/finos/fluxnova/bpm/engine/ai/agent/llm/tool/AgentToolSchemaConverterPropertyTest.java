@@ -1,10 +1,8 @@
 package org.finos.fluxnova.bpm.engine.ai.agent.llm.tool;
 
 import net.jqwik.api.*;
-import net.jqwik.api.constraints.NotBlank;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolCatalogue;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolEntry;
-import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolType;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
@@ -14,80 +12,66 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Property-based tests for {@link AgentToolSchemaConverter}.
- *
- * <p><strong>Validates: Requirements 7.7, 7.8, 16.4</strong></p>
+ * Property-based tests for {@link AgentToolSchemaConverter}'s input schema selection.
  */
 class AgentToolSchemaConverterPropertyTest {
 
     private static final String EMPTY_OBJECT_SCHEMA = "{\"type\":\"object\",\"properties\":{}}";
-    private static final String REMOTE_AGENT_SCHEMA =
-            "{\"type\":\"object\",\"properties\":{\"prompt\":{\"type\":\"string\"}},\"required\":[\"prompt\"]}";
 
     private final AgentToolSchemaConverter converter = new AgentToolSchemaConverter();
 
-    /**
-     * Property 10: Type-Aware Schema Generation —
-     * For any AgentToolEntry with type REMOTE_AGENT, the generated schema contains
-     * "prompt" property and "required"; for type BPMN_ACTIVITY, the schema is the
-     * empty object schema.
-     */
+    /** A tool that declares an input schema is offered to the LLM with exactly that schema. */
     @Property
-    void remoteAgentToolAlwaysGeneratesPromptSchema(
-            @ForAll("remoteAgentEntries") AgentToolEntry entry) {
+    void declaredInputSchemaIsUsedVerbatim(@ForAll("entriesWithSchema") AgentToolEntry entry) {
+        ToolDefinition def = convertSingle(entry);
 
-        AgentToolCatalogue catalogue = new AgentToolCatalogue("proc-1", "scope-1", List.of(entry));
-        List<ToolCallback> callbacks = converter.convert(catalogue);
-
-        assertThat(callbacks).hasSize(1);
-        ToolDefinition def = callbacks.get(0).getToolDefinition();
-        assertThat(def.inputSchema()).isEqualTo(REMOTE_AGENT_SCHEMA);
-        assertThat(def.inputSchema()).contains("\"prompt\"");
-        assertThat(def.inputSchema()).contains("\"required\"");
+        assertThat(def.inputSchema()).isEqualTo(entry.inputSchema());
     }
 
+    /** A tool without an input schema takes no arguments: the empty object schema is used. */
     @Property
-    void bpmnActivityToolAlwaysGeneratesEmptyObjectSchema(
-            @ForAll("bpmnActivityEntries") AgentToolEntry entry) {
+    void missingInputSchemaFallsBackToEmptyObjectSchema(@ForAll("entriesWithoutSchema") AgentToolEntry entry) {
+        ToolDefinition def = convertSingle(entry);
 
-        AgentToolCatalogue catalogue = new AgentToolCatalogue("proc-1", "scope-1", List.of(entry));
-        List<ToolCallback> callbacks = converter.convert(catalogue);
-
-        assertThat(callbacks).hasSize(1);
-        ToolDefinition def = callbacks.get(0).getToolDefinition();
         assertThat(def.inputSchema()).isEqualTo(EMPTY_OBJECT_SCHEMA);
-        assertThat(def.inputSchema()).doesNotContain("\"prompt\"");
-        assertThat(def.inputSchema()).doesNotContain("\"required\"");
+    }
+
+    private ToolDefinition convertSingle(AgentToolEntry entry) {
+        AgentToolCatalogue catalogue = new AgentToolCatalogue("proc-1", "scope-1", List.of(entry));
+        List<ToolCallback> callbacks = converter.convert(catalogue);
+        assertThat(callbacks).hasSize(1);
+        return callbacks.get(0).getToolDefinition();
     }
 
     @Provide
-    Arbitrary<AgentToolEntry> remoteAgentEntries() {
-        Arbitrary<String> elementIds = Arbitraries.strings()
-                .alpha().ofMinLength(1).ofMaxLength(30);
-        Arbitrary<String> names = Arbitraries.strings()
-                .alpha().ofMinLength(0).ofMaxLength(50).injectNull(0.1);
-        Arbitrary<String> descriptions = Arbitraries.strings()
-                .alpha().ofMinLength(0).ofMaxLength(100).injectNull(0.1);
-
-        return Combinators.combine(elementIds, names, descriptions)
-                .as((id, name, desc) -> new AgentToolEntry(
-                        id, name, desc, Set.of(), Set.of(), AgentToolType.REMOTE_AGENT));
+    Arbitrary<AgentToolEntry> entriesWithSchema() {
+        Arbitrary<String> propertyNames = Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(15);
+        Arbitrary<String> schemas = propertyNames.map(p ->
+                "{\"type\":\"object\",\"properties\":{\"" + p + "\":{\"type\":\"string\"}},\"required\":[\"" + p + "\"]}");
+        return Combinators.combine(elementIds(), names(), descriptions(), varSets(), schemas)
+                .as((id, name, desc, vars, schema) -> new AgentToolEntry(id, name, desc, vars, vars, schema));
     }
 
     @Provide
-    Arbitrary<AgentToolEntry> bpmnActivityEntries() {
-        Arbitrary<String> elementIds = Arbitraries.strings()
-                .alpha().ofMinLength(1).ofMaxLength(30);
-        Arbitrary<String> names = Arbitraries.strings()
-                .alpha().ofMinLength(0).ofMaxLength(50).injectNull(0.1);
-        Arbitrary<String> descriptions = Arbitraries.strings()
-                .alpha().ofMinLength(0).ofMaxLength(100).injectNull(0.1);
-        Arbitrary<Set<String>> varSets = Arbitraries.strings()
-                .alpha().ofMinLength(1).ofMaxLength(15)
-                .set().ofMaxSize(5);
+    Arbitrary<AgentToolEntry> entriesWithoutSchema() {
+        Arbitrary<String> noSchema = Arbitraries.of("", "   ").injectNull(0.6);
+        return Combinators.combine(elementIds(), names(), descriptions(), varSets(), noSchema)
+                .as((id, name, desc, vars, schema) -> new AgentToolEntry(id, name, desc, vars, vars, schema));
+    }
 
-        return Combinators.combine(elementIds, names, descriptions, varSets, varSets)
-                .as((id, name, desc, reads, writes) -> new AgentToolEntry(
-                        id, name, desc, reads, writes, AgentToolType.BPMN_ACTIVITY));
+    private Arbitrary<String> elementIds() {
+        return Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(30);
+    }
+
+    private Arbitrary<String> names() {
+        return Arbitraries.strings().alpha().ofMinLength(0).ofMaxLength(50).injectNull(0.1);
+    }
+
+    private Arbitrary<String> descriptions() {
+        return Arbitraries.strings().alpha().ofMinLength(0).ofMaxLength(100).injectNull(0.1);
+    }
+
+    private Arbitrary<Set<String>> varSets() {
+        return Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(15).set().ofMaxSize(5);
     }
 }

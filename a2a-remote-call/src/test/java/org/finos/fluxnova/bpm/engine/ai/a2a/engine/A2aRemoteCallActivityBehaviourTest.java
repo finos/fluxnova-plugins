@@ -1,283 +1,213 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.engine;
 
 import net.jqwik.api.*;
+import org.finos.fluxnova.bpm.engine.ai.a2a.auth.A2aAuthenticationException;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aInvocationResult;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aRemoteCallConfig;
 import org.finos.fluxnova.bpm.engine.ai.a2a.service.A2aInvocationService;
-import org.finos.fluxnova.bpm.engine.delegate.BpmnError;
 import org.finos.fluxnova.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
 import org.finos.fluxnova.bpm.engine.impl.context.Context;
 import org.finos.fluxnova.bpm.engine.impl.el.Expression;
 import org.finos.fluxnova.bpm.engine.impl.el.ExpressionManager;
 import org.finos.fluxnova.bpm.engine.impl.persistence.entity.ExecutionEntity;
 import org.finos.fluxnova.bpm.engine.impl.pvm.process.ActivityImpl;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import java.util.concurrent.ExecutorService;
+
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
- * Property-based tests for {@link A2aRemoteCallActivityBehaviour} standalone execution.
- *
- * <p>Validates: Requirements 6.1, 6.2, 6.4, 6.6, 11.1, 13.4</p>
+ * Unit tests for {@link A2aRemoteCallActivityBehaviour}, {@link A2aCallOutcome} and the call
+ * mapping of {@link A2aRemoteCallExecutor}. The end-to-end engine behaviour (wait state,
+ * completion job, BPMN errors, parallel calls, rollback) is covered by
+ * {@code A2aRemoteCallEngineIntegrationTest}.
  */
 class A2aRemoteCallActivityBehaviourTest {
 
     // ========================================================================
-    // Property 14: EL Expression Resolution in Standalone Mode
+    // execute(): resolves expressions and schedules the call, never calls the agent itself
     // ========================================================================
 
-    /**
-     * Property 14: EL Expression Resolution in Standalone Mode
-     *
-     * <p>For any url and prompt EL expressions, the behaviour resolves them correctly
-     * via the expression manager and invokes the service with the resolved values.</p>
-     *
-     * <p><b>Validates: Requirements 6.1, 6.2</b></p>
-     */
-    @Property(tries = 100)
-    void elExpressionResolutionInStandaloneMode(
-            @ForAll("urlExpressions") String urlExpression,
-            @ForAll("promptExpressions") String promptExpression,
+    @Property(tries = 50)
+    void executeResolvesExpressionsAndSchedulesCallAfterCommit(
+            @ForAll("identifiers") String urlVariable,
+            @ForAll("identifiers") String promptVariable,
             @ForAll("resolvedValues") String resolvedUrl,
-            @ForAll("resolvedValues") String resolvedPrompt) {
+            @ForAll("resolvedValues") String resolvedPrompt) throws Exception {
+        Assume.that(!urlVariable.equals(promptVariable));
+        String urlExpression = "${" + urlVariable + "}";
+        String promptExpression = "${" + promptVariable + "}";
 
-        // Ensure url and prompt expressions are always different
-        Assume.that(!urlExpression.equals(promptExpression));
-
-        // Setup
-        A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallActivityBehaviour behaviour = new A2aRemoteCallActivityBehaviour(invocationService);
-
-        ExecutionEntity execution = mock(ExecutionEntity.class);
-        ActivityImpl activity = mock(ActivityImpl.class);
+        A2aRemoteCallExecutor callExecutor = mock(A2aRemoteCallExecutor.class);
+        A2aRemoteCallActivityBehaviour behaviour = new A2aRemoteCallActivityBehaviour(callExecutor);
+        ExecutionEntity execution = standaloneExecution(
+                new A2aRemoteCallConfig(urlExpression, promptExpression, "n", "d", "ref"));
         ProcessEngineConfigurationImpl engineConfig = mock(ProcessEngineConfigurationImpl.class);
         ExpressionManager expressionManager = mock(ExpressionManager.class);
-        Expression urlExpr = mock(Expression.class);
-        Expression promptExpr = mock(Expression.class);
-
-        A2aRemoteCallConfig config = new A2aRemoteCallConfig(urlExpression, promptExpression, "test", "desc");
-
-        when(execution.getActivity()).thenReturn(activity);
-        when(activity.getId()).thenReturn("task1");
-        when(activity.getProperty(A2aRemoteCallParseListener.CONFIG_PROPERTY_KEY)).thenReturn(config);
         when(engineConfig.getExpressionManager()).thenReturn(expressionManager);
-        when(expressionManager.createExpression(urlExpression)).thenReturn(urlExpr);
-        when(expressionManager.createExpression(promptExpression)).thenReturn(promptExpr);
-        when(urlExpr.getValue(execution)).thenReturn(resolvedUrl);
-        when(promptExpr.getValue(execution)).thenReturn(resolvedPrompt);
-        when(invocationService.invoke(eq(resolvedUrl), eq(resolvedPrompt), any()))
-                .thenReturn(A2aInvocationResult.success("response"));
+        stubExpression(expressionManager, urlExpression, execution, resolvedUrl);
+        stubExpression(expressionManager, promptExpression, execution, resolvedPrompt);
 
-        // Execute with mocked static Context
-        try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-            contextMock.when(Context::getProcessEngineConfiguration).thenReturn(engineConfig);
-
-            assertDoesNotThrow(() -> behaviour.execute(execution));
+        try (MockedStatic<Context> context = Mockito.mockStatic(Context.class)) {
+            context.when(Context::getProcessEngineConfiguration).thenReturn(engineConfig);
+            behaviour.execute(execution);
         }
 
-        // Verify: expression manager was called with the raw EL expressions
-        verify(expressionManager).createExpression(urlExpression);
-        verify(expressionManager).createExpression(promptExpression);
-
-        // Verify: expressions were evaluated against the execution
-        verify(urlExpr).getValue(execution);
-        verify(promptExpr).getValue(execution);
-
-        // Verify: invocation service was called with the resolved values (not the raw EL expressions)
-        verify(invocationService).invoke(eq(resolvedUrl), eq(resolvedPrompt), any());
-    }
-
-    // ========================================================================
-    // Property 15: Result Variable Naming and Storage Integrity (standalone part)
-    // ========================================================================
-
-    /**
-     * Property 15: Result Variable Naming and Storage Integrity (standalone part)
-     *
-     * <p>For any activity id, the result is stored as {@code {activityId}Result}.</p>
-     *
-     * <p><b>Validates: Requirements 6.4, 11.1</b></p>
-     */
-    @Property(tries = 100)
-    void resultVariableNamingAndStorageIntegrity(
-            @ForAll("activityIds") String activityId,
-            @ForAll("responseTexts") String responseText) {
-
-        // Setup
-        A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallActivityBehaviour behaviour = new A2aRemoteCallActivityBehaviour(invocationService);
-
-        ExecutionEntity execution = mock(ExecutionEntity.class);
-        ActivityImpl activity = mock(ActivityImpl.class);
-        ProcessEngineConfigurationImpl engineConfig = mock(ProcessEngineConfigurationImpl.class);
-        ExpressionManager expressionManager = mock(ExpressionManager.class);
-        Expression urlExpr = mock(Expression.class);
-        Expression promptExpr = mock(Expression.class);
-
-        A2aRemoteCallConfig config = new A2aRemoteCallConfig("${url}", "${prompt}", "test", "desc");
-
-        when(execution.getActivity()).thenReturn(activity);
-        when(activity.getId()).thenReturn(activityId);
-        when(activity.getProperty(A2aRemoteCallParseListener.CONFIG_PROPERTY_KEY)).thenReturn(config);
-        when(engineConfig.getExpressionManager()).thenReturn(expressionManager);
-        when(expressionManager.createExpression("${url}")).thenReturn(urlExpr);
-        when(expressionManager.createExpression("${prompt}")).thenReturn(promptExpr);
-        when(urlExpr.getValue(execution)).thenReturn("http://example.com");
-        when(promptExpr.getValue(execution)).thenReturn("do something");
-        when(invocationService.invoke(eq("http://example.com"), eq("do something"), any()))
-                .thenReturn(A2aInvocationResult.success(responseText));
-
-        // Execute with mocked static Context
-        try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-            contextMock.when(Context::getProcessEngineConfiguration).thenReturn(engineConfig);
-
-            assertDoesNotThrow(() -> behaviour.execute(execution));
-        }
-
-        // Verify: result stored with correct variable name pattern: {activityId}Result
-        String expectedVariableName = activityId + "Result";
-        verify(execution).setVariable(expectedVariableName, responseText);
-    }
-
-    // ========================================================================
-    // Property 16: Standalone BpmnError on Failure
-    // ========================================================================
-
-    /**
-     * Property 16: Standalone BpmnError on Failure
-     *
-     * <p>For any failure result, the behaviour throws BpmnError with error code
-     * "a2a-remote-call-error".</p>
-     *
-     * <p><b>Validates: Requirements 6.6, 13.4</b></p>
-     */
-    @Property(tries = 100)
-    void standaloneBpmnErrorOnFailure(
-            @ForAll("nonBlankErrorMessages") String errorMessage) {
-
-        // Setup
-        A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallActivityBehaviour behaviour = new A2aRemoteCallActivityBehaviour(invocationService);
-
-        ExecutionEntity execution = mock(ExecutionEntity.class);
-        ActivityImpl activity = mock(ActivityImpl.class);
-        ProcessEngineConfigurationImpl engineConfig = mock(ProcessEngineConfigurationImpl.class);
-        ExpressionManager expressionManager = mock(ExpressionManager.class);
-        Expression urlExpr = mock(Expression.class);
-        Expression promptExpr = mock(Expression.class);
-
-        A2aRemoteCallConfig config = new A2aRemoteCallConfig("${url}", "${prompt}", "test", "desc");
-
-        when(execution.getActivity()).thenReturn(activity);
-        when(activity.getId()).thenReturn("task1");
-        when(activity.getProperty(A2aRemoteCallParseListener.CONFIG_PROPERTY_KEY)).thenReturn(config);
-        when(engineConfig.getExpressionManager()).thenReturn(expressionManager);
-        when(expressionManager.createExpression("${url}")).thenReturn(urlExpr);
-        when(expressionManager.createExpression("${prompt}")).thenReturn(promptExpr);
-        when(urlExpr.getValue(execution)).thenReturn("http://example.com");
-        when(promptExpr.getValue(execution)).thenReturn("do something");
-        when(invocationService.invoke(eq("http://example.com"), eq("do something"), any()))
-                .thenReturn(A2aInvocationResult.failure(errorMessage));
-
-        // Execute with mocked static Context and verify BpmnError is thrown
-        try (MockedStatic<Context> contextMock = Mockito.mockStatic(Context.class)) {
-            contextMock.when(Context::getProcessEngineConfiguration).thenReturn(engineConfig);
-
-            BpmnError thrown = assertThrows(BpmnError.class, () -> behaviour.execute(execution));
-
-            // Verify: error code is "a2a-remote-call-error"
-            assertEquals("a2a-remote-call-error", thrown.getErrorCode(),
-                    "BpmnError error code must be 'a2a-remote-call-error'");
-
-            // Verify: error message matches the failure message
-            assertEquals(errorMessage, thrown.getMessage(),
-                    "BpmnError message must match the failure error message");
-        }
-
-        // Verify: no variable was stored on failure
+        ArgumentCaptor<A2aCallRequest> request = ArgumentCaptor.forClass(A2aCallRequest.class);
+        verify(callExecutor).callAfterCommit(request.capture());
+        assertEquals(new A2aCallRequest("exec-1", "act-inst-1", "task1", resolvedUrl, resolvedPrompt, "ref"),
+                request.getValue());
         verify(execution, never()).setVariable(any(), any());
     }
 
+    @Test
+    void agentToolCall_promptFromToolArgumentsWinsOverConfiguredPrompt() throws Exception {
+        A2aRemoteCallExecutor callExecutor = mock(A2aRemoteCallExecutor.class);
+        ExecutionEntity execution = standaloneExecution(
+                new A2aRemoteCallConfig("http://host/agent", "configured prompt", "n", "d"));
+        when(execution.getVariable("_agentToolCallId")).thenReturn("call-1");
+        when(execution.getVariable("_agentToolArguments")).thenReturn("{\"prompt\":\"from the LLM\"}");
+
+        new A2aRemoteCallActivityBehaviour(callExecutor).execute(execution);
+
+        ArgumentCaptor<A2aCallRequest> request = ArgumentCaptor.forClass(A2aCallRequest.class);
+        verify(callExecutor).callAfterCommit(request.capture());
+        assertEquals("from the LLM", request.getValue().prompt());
+        assertEquals("http://host/agent", request.getValue().url());
+    }
+
+    @Test
+    void agentToolCall_withoutPromptArgument_usesConfiguredPrompt() throws Exception {
+        A2aRemoteCallExecutor callExecutor = mock(A2aRemoteCallExecutor.class);
+        ExecutionEntity execution = standaloneExecution(
+                new A2aRemoteCallConfig("http://host/agent", "configured prompt", "n", "d"));
+        when(execution.getVariable("_agentToolCallId")).thenReturn("call-1");
+        when(execution.getVariable("_agentToolArguments")).thenReturn("not json");
+
+        new A2aRemoteCallActivityBehaviour(callExecutor).execute(execution);
+
+        ArgumentCaptor<A2aCallRequest> request = ArgumentCaptor.forClass(A2aCallRequest.class);
+        verify(callExecutor).callAfterCommit(request.capture());
+        assertEquals("configured prompt", request.getValue().prompt());
+    }
+
+    @Test
+    void missingConfig_isAnInvariantViolation() {
+        A2aRemoteCallActivityBehaviour behaviour = new A2aRemoteCallActivityBehaviour(mock(A2aRemoteCallExecutor.class));
+        ExecutionEntity execution = mock(ExecutionEntity.class);
+        ActivityImpl activity = mock(ActivityImpl.class);
+        when(execution.getActivity()).thenReturn(activity);
+        when(activity.getId()).thenReturn("task1");
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> behaviour.execute(execution));
+        assertTrue(e.getMessage().contains("task1"));
+    }
+
+    @Test
+    void promptFromArguments_readsOnlyAStringPrompt() {
+        assertEquals("hi", A2aRemoteCallActivityBehaviour.promptFromArguments("{\"prompt\":\"hi\"}"));
+        assertNull(A2aRemoteCallActivityBehaviour.promptFromArguments("{\"prompt\":42}"));
+        assertNull(A2aRemoteCallActivityBehaviour.promptFromArguments("{\"other\":\"x\"}"));
+        assertNull(A2aRemoteCallActivityBehaviour.promptFromArguments("[1,2]"));
+        assertNull(A2aRemoteCallActivityBehaviour.promptFromArguments("not json"));
+        assertNull(A2aRemoteCallActivityBehaviour.promptFromArguments(""));
+        assertNull(A2aRemoteCallActivityBehaviour.promptFromArguments(null));
+    }
+
     // ========================================================================
-    // Generators / Providers
+    // A2aCallOutcome transport
     // ========================================================================
 
-    @Provide
-    Arbitrary<String> urlExpressions() {
-        return Arbitraries.oneOf(
-                // Simple EL expressions with "url" prefix to ensure distinctness
-                Arbitraries.strings().ofMinLength(1).ofMaxLength(30)
-                        .alpha().numeric().withChars('_')
-                        .map(s -> "${url_" + s + "}"),
-                // Literal URL values
-                Arbitraries.strings().ofMinLength(3).ofMaxLength(50)
-                        .withCharRange('a', 'z').withCharRange('0', '9')
-                        .withChars(':', '/', '.', '-')
-                        .map(s -> "http://" + s)
-        );
+    @Property(tries = 100)
+    void outcomeSurvivesSerialisation(@ForAll boolean success,
+                                      @ForAll("anyTexts") String responseText,
+                                      @ForAll("anyTexts") String errorMessage) {
+        A2aCallOutcome outcome = success
+                ? A2aCallOutcome.success(responseText)
+                : A2aCallOutcome.failure(A2aRemoteCallExecutor.ERROR_CODE, errorMessage);
+
+        assertEquals(outcome, A2aCallOutcome.fromBytes(outcome.toBytes()));
+    }
+
+    @Test
+    void outcomeSerialisation_keepsLongResponses() {
+        String longResponse = "x".repeat(20_000);
+
+        assertEquals(longResponse,
+                A2aCallOutcome.fromBytes(A2aCallOutcome.success(longResponse).toBytes()).responseText());
+    }
+
+    // ========================================================================
+    // A2aRemoteCallExecutor.invoke(): result mapping
+    // ========================================================================
+
+    @Test
+    void invoke_mapsSuccessFailureAuthAndUnexpectedErrors() {
+        A2aInvocationService service = mock(A2aInvocationService.class);
+        A2aRemoteCallExecutor executor = new A2aRemoteCallExecutor(service, mock(ExecutorService.class));
+        A2aCallRequest request = new A2aCallRequest("e", "ai", "task1", "http://host", "p", "ref");
+
+        when(service.invoke("http://host", "p", "ref")).thenReturn(A2aInvocationResult.success("ok"));
+        assertEquals(A2aCallOutcome.success("ok"), executor.invoke(request));
+
+        when(service.invoke("http://host", "p", "ref")).thenReturn(A2aInvocationResult.failure("boom"));
+        assertEquals(A2aCallOutcome.failure("a2a-remote-call-error", "boom"), executor.invoke(request));
+
+        when(service.invoke("http://host", "p", "ref")).thenThrow(new A2aAuthenticationException(401, "denied"));
+        A2aCallOutcome auth = executor.invoke(request);
+        assertFalse(auth.success());
+        assertEquals("a2a-auth-error", auth.errorCode());
+
+        reset(service);
+        when(service.invoke("http://host", "p", "ref")).thenThrow(new IllegalStateException("bug"));
+        A2aCallOutcome unexpected = executor.invoke(request);
+        assertEquals("a2a-remote-call-error", unexpected.errorCode());
+        assertTrue(unexpected.errorMessage().contains("bug"));
+    }
+
+    // ========================================================================
+    // Helpers and generators
+    // ========================================================================
+
+    private static ExecutionEntity standaloneExecution(A2aRemoteCallConfig config) {
+        ExecutionEntity execution = mock(ExecutionEntity.class);
+        ActivityImpl activity = mock(ActivityImpl.class);
+        when(execution.getActivity()).thenReturn(activity);
+        when(execution.getId()).thenReturn("exec-1");
+        when(execution.getActivityInstanceId()).thenReturn("act-inst-1");
+        when(activity.getId()).thenReturn("task1");
+        when(activity.getProperty(A2aRemoteCallParseListener.CONFIG_PROPERTY_KEY)).thenReturn(config);
+        return execution;
+    }
+
+    private static void stubExpression(ExpressionManager manager, String text, ExecutionEntity execution,
+                                       String value) {
+        Expression expression = mock(Expression.class);
+        when(manager.createExpression(text)).thenReturn(expression);
+        when(expression.getValue(execution)).thenReturn(value);
     }
 
     @Provide
-    Arbitrary<String> promptExpressions() {
-        return Arbitraries.oneOf(
-                // Simple EL expressions with "prompt" prefix to ensure distinctness
-                Arbitraries.strings().ofMinLength(1).ofMaxLength(30)
-                        .alpha().numeric().withChars('_')
-                        .map(s -> "${prompt_" + s + "}"),
-                // Literal prompt values
-                Arbitraries.strings().ofMinLength(3).ofMaxLength(100)
-                        .withCharRange('a', 'z').withCharRange('A', 'Z')
-                        .withCharRange('0', '9').withChars(' ', '.', ',', '-')
-                        .map(s -> "Prompt: " + s)
-        );
+    Arbitrary<String> identifiers() {
+        return Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(20);
     }
 
     @Provide
     Arbitrary<String> resolvedValues() {
-        return Arbitraries.strings()
-                .ofMinLength(1)
-                .ofMaxLength(200)
-                .withCharRange('a', 'z')
-                .withCharRange('A', 'Z')
-                .withCharRange('0', '9')
-                .withChars(':', '/', '.', '-', '_', ' ');
-    }
-
-    @Provide
-    Arbitrary<String> activityIds() {
-        return Arbitraries.strings()
-                .ofMinLength(1)
-                .ofMaxLength(50)
-                .alpha()
-                .numeric()
-                .withChars('-', '_');
-    }
-
-    @Provide
-    Arbitrary<String> responseTexts() {
-        return Arbitraries.strings()
-                .ofMinLength(0)
-                .ofMaxLength(500)
-                .withCharRange('a', 'z')
-                .withCharRange('A', 'Z')
-                .withCharRange('0', '9')
-                .withChars(' ', '.', ',', '!', '?', '\n', '-', '_');
-    }
-
-    @Provide
-    Arbitrary<String> nonBlankErrorMessages() {
-        // BpmnError requires non-empty, non-blank messages
-        return Arbitraries.strings()
-                .ofMinLength(1)
-                .ofMaxLength(300)
-                .withCharRange('a', 'z')
-                .withCharRange('A', 'Z')
-                .withCharRange('0', '9')
-                .withChars(' ', '.', ',', ':', '-', '_', '(', ')')
+        return Arbitraries.strings().ofMinLength(1).ofMaxLength(100)
+                .withCharRange('a', 'z').withCharRange('0', '9').withChars(':', '/', '.', '-', ' ')
                 .filter(s -> !s.isBlank());
+    }
+
+    @Provide
+    Arbitrary<String> anyTexts() {
+        return Arbitraries.strings().ofMaxLength(200)
+                .withCharRange(' ', '~').withChars('\n', '\t', 'é', 'ü', '中', '€')
+                .injectNull(0.2);
     }
 }

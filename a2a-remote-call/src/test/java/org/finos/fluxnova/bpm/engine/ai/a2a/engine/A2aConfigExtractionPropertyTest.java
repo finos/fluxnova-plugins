@@ -1,5 +1,7 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.engine;
 
+import org.finos.fluxnova.bpm.engine.ai.a2a.discovery.AgentCardPrefetcher;
+
 import net.jqwik.api.*;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aRemoteCallConfig;
 import org.finos.fluxnova.bpm.engine.ai.a2a.service.A2aInvocationService;
@@ -52,10 +54,10 @@ class A2aConfigExtractionPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mockConfigElement(url, null, name, description, agentRef, String.valueOf(timeout));
-        ScopeImpl scope = mock(ScopeImpl.class);
+        ScopeImpl scope = adHocScope();
         ActivityImpl activity = mock(ActivityImpl.class);
 
         // Execute
@@ -88,10 +90,10 @@ class A2aConfigExtractionPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mockConfigElement(url, prompt, "Agent", description, "agent-1", null);
-        ScopeImpl scope = mock(ScopeImpl.class);
+        ScopeImpl scope = adHocScope();
         ActivityImpl activity = mock(ActivityImpl.class);
 
         // Execute
@@ -125,10 +127,10 @@ class A2aConfigExtractionPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mockConfigElement(url, prompt, name, description, agentRef, null);
-        ScopeImpl scope = mock(ScopeImpl.class);
+        ScopeImpl scope = adHocScope();
         ActivityImpl activity = mock(ActivityImpl.class);
 
         // Execute
@@ -162,10 +164,10 @@ class A2aConfigExtractionPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mockConfigElement(url, null, "Agent", description, "agent-1", invalidTimeout);
-        ScopeImpl scope = mock(ScopeImpl.class);
+        ScopeImpl scope = adHocScope();
         ActivityImpl activity = mock(ActivityImpl.class);
 
         // Execute
@@ -244,6 +246,15 @@ class A2aConfigExtractionPropertyTest {
     // ========================================================================
     // Helper Methods
     // ========================================================================
+
+    /**
+     * Parent scope of an agent tool: an ad-hoc subprocess, where {@code prompt} is optional.
+     */
+    private ScopeImpl adHocScope() {
+        ActivityImpl scope = mock(ActivityImpl.class);
+        when(scope.getProperty("type")).thenReturn("adHocSubProcess");
+        return scope;
+    }
 
     /**
      * Creates a fully mocked service task element with {@code fluxnova:type="a2a-remote"}

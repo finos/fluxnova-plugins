@@ -17,10 +17,11 @@
     </bpmn:startEvent>
 
     <bpmn:serviceTask id="callAmlAgent" name="Call AML Agent"
-                      camunda:type="a2a-remote-call">
+                      camunda:type="a2a-remote">
       <bpmn:extensionElements>
         <a2a-remote:config url="http://localhost:8085"
                            prompt="${'Investigate transaction ' + transactionId}"
+                           agent-ref="aml-agent"
                            name="AML Investigation Agent"
                            description="Investigates AML alerts" />
       </bpmn:extensionElements>

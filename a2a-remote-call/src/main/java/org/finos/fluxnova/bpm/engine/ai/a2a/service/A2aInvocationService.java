@@ -1,7 +1,5 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.finos.fluxnova.bpm.engine.ai.a2a.auth.A2aAuthProvider;
 import org.finos.fluxnova.bpm.engine.ai.a2a.auth.A2aAuthenticationException;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aInvocationResult;
@@ -10,6 +8,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,7 +24,7 @@ import java.util.UUID;
 public class A2aInvocationService {
 
     private static final Logger LOG = LoggerFactory.getLogger(A2aInvocationService.class);
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().build();
 
     private final RestClient restClient;
     private final A2aAuthProvider authProvider;
@@ -155,12 +156,12 @@ public class A2aInvocationService {
         }
 
         JsonNode stateNode = statusNode.get("state");
-        if (stateNode == null || stateNode.isNull() || !stateNode.isTextual()) {
+        if (stateNode == null || stateNode.isNull() || !stateNode.isString()) {
             LOG.error("A2A agent at '{}' returned response with no 'result.status.state' field", url);
             return A2aInvocationResult.failure("Malformed response from A2A agent at " + url + ": missing 'result.status.state' field");
         }
 
-        String state = stateNode.asText();
+        String state = stateNode.asString();
 
         return switch (state) {
             case "completed" -> extractCompletedResult(url, resultNode);
@@ -187,8 +188,10 @@ public class A2aInvocationService {
             for (JsonNode part : partsNode) {
                 JsonNode kindNode = part.get("kind");
                 JsonNode textNode = part.get("text");
-                if (kindNode != null && "text".equals(kindNode.asText()) && textNode != null) {
-                    textParts.add(textNode.asText());
+                // Jackson 3: asString() throws on object/array nodes, so read scalars only
+                if (kindNode != null && kindNode.isString() && "text".equals(kindNode.asString())
+                        && textNode != null && textNode.isValueNode() && !textNode.isNull()) {
+                    textParts.add(textNode.asString());
                 }
             }
         }
@@ -203,8 +206,8 @@ public class A2aInvocationService {
     private A2aInvocationResult extractFailedResult(String url, JsonNode statusNode) {
         JsonNode messageNode = statusNode.get("message");
         String errorDetails;
-        if (messageNode != null && messageNode.isTextual() && !messageNode.asText().isBlank()) {
-            errorDetails = messageNode.asText();
+        if (messageNode != null && messageNode.isString() && !messageNode.asString().isBlank()) {
+            errorDetails = messageNode.asString();
         } else {
             errorDetails = "Remote agent task failed (no details provided)";
         }
@@ -216,19 +219,27 @@ public class A2aInvocationService {
         StringBuilder sb = new StringBuilder();
         JsonNode codeNode = errorNode.get("code");
         if (codeNode != null) {
-            sb.append("code=").append(codeNode.asText());
+            sb.append("code=").append(scalarOrJson(codeNode));
         }
         JsonNode messageNode = errorNode.get("message");
         if (messageNode != null) {
             if (!sb.isEmpty()) {
                 sb.append(", ");
             }
-            sb.append("message=").append(messageNode.asText());
+            sb.append("message=").append(scalarOrJson(messageNode));
         }
         if (sb.isEmpty()) {
             return errorNode.toString();
         }
         return sb.toString();
+    }
+
+    /**
+     * Text of a scalar node, or the JSON of a container node. Jackson 3's {@code asString()}
+     * throws on object/array nodes, and remote agents may send either.
+     */
+    private static String scalarOrJson(JsonNode node) {
+        return node.isValueNode() ? node.asString() : node.toString();
     }
 
     private boolean isAuthError(RestClientException e) {

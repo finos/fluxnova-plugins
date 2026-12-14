@@ -1,5 +1,7 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.engine;
 
+import org.finos.fluxnova.bpm.engine.ai.a2a.discovery.AgentCardPrefetcher;
+
 import net.jqwik.api.*;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aRemoteCallConfig;
 import org.finos.fluxnova.bpm.engine.ai.a2a.service.A2aInvocationService;
@@ -47,7 +49,7 @@ class A2aTypeDiscriminatorPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mockServiceTaskElement("a2a-remote", url, description);
         ScopeImpl scope = mock(ScopeImpl.class);
@@ -73,7 +75,7 @@ class A2aTypeDiscriminatorPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mock(Element.class);
         when(element.attributeNS(any(Namespace.class), eq("type"))).thenReturn(typeValue);
@@ -102,7 +104,7 @@ class A2aTypeDiscriminatorPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         // Even though we provide a full valid config, "a2a-remote-call" should be rejected
         Element element = mockServiceTaskElement("a2a-remote-call", url, description);
@@ -185,7 +187,7 @@ class A2aTypeDiscriminatorPropertyTest {
         when(element.attribute("id")).thenReturn("testTask");
 
         when(configElement.attribute("url")).thenReturn(url);
-        when(configElement.attribute("prompt")).thenReturn(null);
+        when(configElement.attribute("prompt")).thenReturn("Investigate the case");
         when(configElement.attribute("name")).thenReturn("Test Agent");
         when(configElement.attribute("description")).thenReturn(description);
         when(configElement.attribute("agent-ref")).thenReturn("test-agent");

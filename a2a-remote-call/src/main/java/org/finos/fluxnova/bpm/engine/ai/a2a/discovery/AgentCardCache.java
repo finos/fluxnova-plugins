@@ -1,7 +1,5 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.discovery;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.finos.fluxnova.bpm.engine.ai.a2a.auth.A2aAuthProvider;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.AgentCard;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.AgentSkill;
@@ -9,6 +7,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -34,7 +35,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class AgentCardCache {
 
     private static final Logger LOG = LoggerFactory.getLogger(AgentCardCache.class);
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().build();
     private static final String AGENT_CARD_PATH = "/.well-known/agent-card.json";
 
     /**
@@ -49,6 +50,12 @@ public class AgentCardCache {
     private final Duration ttl;
     private final ConcurrentHashMap<String, CachedEntry> cache = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<AgentCardChangeListener> changeListeners = new CopyOnWriteArrayList<>();
+    /**
+     * Base URLs (mapped to their agentRef, "" when null) whose fetch failed while nothing
+     * was cached. {@link #refreshAll()} retries them so a card that becomes reachable
+     * later is picked up without a restart.
+     */
+    private final ConcurrentHashMap<String, String> failedFetches = new ConcurrentHashMap<>();
 
     /**
      * A cached agent card together with its fetch timestamp and the agentRef used
@@ -79,7 +86,8 @@ public class AgentCardCache {
     public interface AgentCardChangeListener {
         /**
          * @param baseUrl     the base URL whose agent card changed
-         * @param previous    the previously cached card (never {@code null} — only fired on change)
+         * @param previous    the previously cached card, or {@code null} when the card was
+         *                    fetched successfully for the first time after earlier failures
          * @param updated     the newly fetched card
          */
         void onAgentCardChanged(String baseUrl, AgentCard previous, AgentCard updated);
@@ -134,7 +142,13 @@ public class AgentCardCache {
             return Optional.of(entry.card());
         }
 
-        return fetchAndCache(baseUrl, agentRef);
+        Optional<AgentCard> fetched = fetchAndCache(baseUrl, agentRef);
+        if (fetched.isEmpty() && entry != null) {
+            // Re-fetch of an expired entry failed: serve the last-known-good card.
+            LOG.debug("Re-fetch failed for '{}', serving stale agent card", baseUrl);
+            return Optional.of(entry.card());
+        }
+        return fetched;
     }
 
     /**
@@ -177,6 +191,20 @@ public class AgentCardCache {
                 LOG.debug("Failed to refresh agent card for '{}', keeping stale entry", baseUrl);
             }
         }
+        // Retry URLs whose very first fetch failed; they have no cache entry, so the loop
+        // above never sees them.
+        for (Map.Entry<String, String> failed : Map.copyOf(failedFetches).entrySet()) {
+            String baseUrl = failed.getKey();
+            if (cache.containsKey(baseUrl)) {
+                failedFetches.remove(baseUrl);
+                continue;
+            }
+            String agentRef = failed.getValue().isEmpty() ? null : failed.getValue();
+            LOG.debug("Retrying previously failed agent card fetch for '{}'", baseUrl);
+            if (fetchAndCache(baseUrl, agentRef).isPresent()) {
+                refreshed++;
+            }
+        }
         if (refreshed > 0) {
             LOG.info("Refreshed {} agent card(s)", refreshed);
         }
@@ -205,10 +233,27 @@ public class AgentCardCache {
     }
 
     /**
+     * Registers a base URL whose card is not cached yet, without any network I/O.
+     * {@link #refreshAll()} then fetches it like a URL whose first fetch failed, and the first
+     * successful fetch notifies the change listeners (with a {@code null} previous card), so
+     * state built without the card, such as a cached tool catalogue, is rebuilt.
+     *
+     * @param baseUrl  the agent card base URL
+     * @param agentRef the auth reference for the fetch; may be {@code null}
+     */
+    public void registerPending(String baseUrl, String agentRef) {
+        if (baseUrl == null || baseUrl.isBlank() || cache.containsKey(baseUrl)) {
+            return;
+        }
+        failedFetches.putIfAbsent(baseUrl, agentRef == null ? "" : agentRef);
+    }
+
+    /**
      * Evicts all cached entries.
      */
     public void evictAll() {
         cache.clear();
+        failedFetches.clear();
     }
 
     /**
@@ -218,7 +263,26 @@ public class AgentCardCache {
         return cache.size();
     }
 
+    /**
+     * Fetches and caches the card, and keeps {@link #failedFetches} in sync:
+     * a failed fetch with nothing cached is remembered so the scheduler can retry it;
+     * the first success after such a failure notifies listeners (with a {@code null}
+     * previous card) so derived state built without the card is rebuilt.
+     */
     private Optional<AgentCard> fetchAndCache(String baseUrl, String agentRef) {
+        boolean hadEntry = cache.containsKey(baseUrl);
+        Optional<AgentCard> result = doFetchAndCache(baseUrl, agentRef);
+        if (result.isEmpty()) {
+            if (!hadEntry && !cache.containsKey(baseUrl)) {
+                failedFetches.put(baseUrl, agentRef == null ? "" : agentRef);
+            }
+        } else if (failedFetches.remove(baseUrl) != null && !hadEntry) {
+            notifyAgentCardChanged(baseUrl, null, result.get());
+        }
+        return result;
+    }
+
+    private Optional<AgentCard> doFetchAndCache(String baseUrl, String agentRef) {
         String url = baseUrl + AGENT_CARD_PATH;
         String responseBody;
 
@@ -268,8 +332,8 @@ public class AgentCardCache {
             // url field is optional in the agent card
             String agentUrl = null;
             JsonNode urlNode = root.get("url");
-            if (urlNode != null && urlNode.isTextual() && !urlNode.asText().isBlank()) {
-                agentUrl = urlNode.asText();
+            if (urlNode != null && urlNode.isString() && !urlNode.asString().isBlank()) {
+                agentUrl = urlNode.asString();
             }
 
             if (name == null || description == null || protocolVersion == null || skills == null) {
@@ -294,11 +358,11 @@ public class AgentCardCache {
 
     private String getRequiredTextField(JsonNode root, String fieldName, String url) {
         JsonNode node = root.get(fieldName);
-        if (node == null || node.isNull() || !node.isTextual()) {
+        if (node == null || node.isNull() || !node.isString()) {
             LOG.warn("Agent card from '{}' is missing required field '{}'", url, fieldName);
             return null;
         }
-        return node.asText();
+        return node.asString();
     }
 
     private List<AgentSkill> parseSkills(JsonNode root, String url) {
@@ -310,10 +374,10 @@ public class AgentCardCache {
 
         List<AgentSkill> skills = new ArrayList<>();
         for (JsonNode skillNode : skillsNode) {
-            String name = skillNode.has("name") && skillNode.get("name").isTextual()
-                    ? skillNode.get("name").asText() : "";
-            String description = skillNode.has("description") && skillNode.get("description").isTextual()
-                    ? skillNode.get("description").asText() : "";
+            String name = skillNode.has("name") && skillNode.get("name").isString()
+                    ? skillNode.get("name").asString() : "";
+            String description = skillNode.has("description") && skillNode.get("description").isString()
+                    ? skillNode.get("description").asString() : "";
             skills.add(new AgentSkill(name, description));
         }
         return skills;

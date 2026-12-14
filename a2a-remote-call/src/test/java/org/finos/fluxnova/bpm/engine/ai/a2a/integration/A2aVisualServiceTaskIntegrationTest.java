@@ -1,5 +1,8 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.integration;
 
+import org.finos.fluxnova.bpm.engine.ai.a2a.discovery.AgentCardPrefetcher;
+import org.finos.fluxnova.bpm.engine.ai.a2a.engine.A2aRemoteCallExecutor;
+
 import org.finos.fluxnova.bpm.engine.ai.a2a.engine.A2aRemoteCallActivityBehaviour;
 import org.finos.fluxnova.bpm.engine.ai.a2a.engine.A2aRemoteCallParseListener;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aRemoteCallConfig;
@@ -54,7 +57,7 @@ class A2aVisualServiceTaskIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        parseListener = new A2aRemoteCallParseListener(invocationService);
+        parseListener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
         processDefinition = new ProcessDefinitionImpl("agentInvestigationProcess:1:1");
     }
 
@@ -69,6 +72,7 @@ class A2aVisualServiceTaskIntegrationTest {
     void deployment_parseListenerAttachesBehaviourAndStoresConfig() {
         // Simulate the ad-hoc subprocess scope with activities
         ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+        adHocScope.setProperty("type", "adHocSubProcess");
         ActivityImpl a2aActivity = adHocScope.createActivity("amlAgent");
         a2aActivity.setProperty("name", "AML Investigation Agent");
 
@@ -115,6 +119,7 @@ class A2aVisualServiceTaskIntegrationTest {
     @DisplayName("Discovery: config property key matches AdHocSubProcessCatalogueBuilder contract")
     void discovery_configPropertyKeyMatchesCatalogueBuilderContract() {
         ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+        adHocScope.setProperty("type", "adHocSubProcess");
         ActivityImpl a2aActivity = adHocScope.createActivity("amlAgent");
         a2aActivity.setProperty("name", "AML Investigation Agent");
 
@@ -151,6 +156,7 @@ class A2aVisualServiceTaskIntegrationTest {
     @DisplayName("Mixed scope: only a2a-remote tasks get config property, standard tasks are unaffected")
     void mixedScope_onlyA2aTasksGetConfigProperty() {
         ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+        adHocScope.setProperty("type", "adHocSubProcess");
 
         // A2A remote agent task
         ActivityImpl a2aActivity = adHocScope.createActivity("amlAgent");
@@ -197,6 +203,7 @@ class A2aVisualServiceTaskIntegrationTest {
     @DisplayName("Lifecycle: attached behaviour extends FlowNodeActivityBehavior for activity instance tracking")
     void lifecycle_behaviourSupportsActivityInstanceTracking() {
         ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+        adHocScope.setProperty("type", "adHocSubProcess");
         ActivityImpl a2aActivity = adHocScope.createActivity("amlAgent");
         a2aActivity.setProperty("name", "AML Investigation Agent");
 
@@ -235,6 +242,7 @@ class A2aVisualServiceTaskIntegrationTest {
     @DisplayName("Config: optional fields (prompt, timeout) are handled correctly")
     void config_optionalFieldsHandledCorrectly() {
         ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+        adHocScope.setProperty("type", "adHocSubProcess");
         ActivityImpl a2aActivity = adHocScope.createActivity("kycAgent");
         a2aActivity.setProperty("name", "KYC Agent");
 
@@ -269,6 +277,7 @@ class A2aVisualServiceTaskIntegrationTest {
     @DisplayName("Multiple A2A tasks: each gets independent config and behaviour")
     void multipleA2aTasks_eachGetsIndependentConfigAndBehaviour() {
         ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+        adHocScope.setProperty("type", "adHocSubProcess");
 
         // First A2A agent
         ActivityImpl agent1 = adHocScope.createActivity("amlAgent");
@@ -328,6 +337,7 @@ class A2aVisualServiceTaskIntegrationTest {
     @DisplayName("Scope structure: A2A activity is child of ad-hoc subprocess scope")
     void scopeStructure_a2aActivityIsChildOfAdHocScope() {
         ActivityImpl adHocScope = processDefinition.createActivity("agentScope");
+        adHocScope.setProperty("type", "adHocSubProcess");
         ActivityImpl a2aActivity = adHocScope.createActivity("amlAgent");
         a2aActivity.setProperty("name", "AML Investigation Agent");
 

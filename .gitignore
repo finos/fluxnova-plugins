@@ -27,3 +27,6 @@ transaction.log
 .env.production.local
 build-all.cmd
 **/.jqwik-database
+
+# AI agent working files (task notes, build logs)
+.agents/

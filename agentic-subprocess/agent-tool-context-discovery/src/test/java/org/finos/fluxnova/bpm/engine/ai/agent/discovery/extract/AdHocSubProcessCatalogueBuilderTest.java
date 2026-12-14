@@ -1,9 +1,7 @@
 package org.finos.fluxnova.bpm.engine.ai.agent.discovery.extract;
 
-import org.finos.fluxnova.bpm.engine.ai.a2a.model.A2aRemoteCallConfig;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolCatalogue;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolEntry;
-import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolType;
 import org.finos.fluxnova.bpm.engine.impl.core.variable.mapping.InputParameter;
 import org.finos.fluxnova.bpm.engine.impl.core.variable.mapping.IoMapping;
 import org.finos.fluxnova.bpm.engine.impl.core.variable.mapping.OutputParameter;
@@ -372,76 +370,73 @@ class AdHocSubProcessCatalogueBuilderTest {
     }
 
     @Nested
-    class A2aServiceTasks {
+    class Contributors {
 
         @Test
-        void build_mixedScope_classifiesCorrectly() {
+        void build_withoutContributors_usesDefaultEntry() {
             ActivityImpl scope = createScope("adHocScope");
+            ActivityImpl task = addActivity(scope, "enrichData", "serviceTask", "Enrich Data");
+            task.setProperty("documentation", "Enriches transaction data.");
 
-            // A2A task
-            ActivityImpl a2aTask = addActivity(scope, "amlAgent", "serviceTask", "AML Agent");
-            a2aTask.setProperty("a2aRemoteCallConfig",
-                    new A2aRemoteCallConfig(
-                            "http://localhost:8085/tasks/send", null,
-                            "AML Investigation Agent", "Investigates AML alerts.",
-                            "aml-agent"));
+            AgentToolEntry entry = builder.build(scope).tools().get(0);
 
-            // Local BPMN task
-            ActivityImpl bpmnTask = addActivity(scope, "enrichData", "serviceTask", "Enrich Data");
-            bpmnTask.setProperty("documentation", "Enriches transaction data.");
-
-            AgentToolCatalogue catalogue = builder.build(scope);
-
-            assertEquals(2, catalogue.tools().size());
-
-            AgentToolEntry a2aEntry = catalogue.tools().stream()
-                    .filter(e -> e.elementId().equals("amlAgent")).findFirst().orElseThrow();
-            AgentToolEntry bpmnEntry = catalogue.tools().stream()
-                    .filter(e -> e.elementId().equals("enrichData")).findFirst().orElseThrow();
-
-            assertEquals(AgentToolType.REMOTE_AGENT, a2aEntry.type());
-            assertEquals("AML Investigation Agent", a2aEntry.name());
-            assertEquals("Investigates AML alerts.", a2aEntry.description());
-
-            assertEquals(AgentToolType.BPMN_ACTIVITY, bpmnEntry.type());
-            assertEquals("Enrich Data", bpmnEntry.name());
-            assertEquals("Enriches transaction data.", bpmnEntry.description());
+            assertEquals("enrichData", entry.elementId());
+            assertEquals("Enrich Data", entry.name());
+            assertEquals("Enriches transaction data.", entry.description());
+            assertNull(entry.inputSchema());
         }
 
         @Test
-        void build_allA2aScope_allClassifiedAsRemoteAgent() {
+        void build_contributorEntryReplacesDefault_andKeepsReadsWrites() {
             ActivityImpl scope = createScope("adHocScope");
+            ActivityImpl task = addActivity(scope, "remote", "serviceTask", "Remote");
+            IoMapping io = new IoMapping();
+            io.addInputParameter(new InputParameter("cid", elProvider("${customerId}")));
+            io.addOutputParameter(new OutputParameter("answer", elProvider("${remoteResult}")));
+            task.setIoMapping(io);
 
-            ActivityImpl agent1 = addActivity(scope, "agent1", "serviceTask", "Agent One");
-            agent1.setProperty("a2aRemoteCallConfig",
-                    new A2aRemoteCallConfig(
-                            "http://host1/tasks/send", null,
-                            "First Remote Agent", "Does first thing.",
-                            "agent-1"));
+            AgentToolEntryContributor contributor = (activity, defaultEntry) -> "remote".equals(activity.getId())
+                    ? Optional.of(defaultEntry.withNameAndDescription("Remote Agent", "Calls a remote agent.")
+                            .withInputSchema("{\"type\":\"object\"}"))
+                    : Optional.empty();
 
-            ActivityImpl agent2 = addActivity(scope, "agent2", "serviceTask", "Agent Two");
-            agent2.setProperty("a2aRemoteCallConfig",
-                    new A2aRemoteCallConfig(
-                            "http://host2/tasks/send", null,
-                            "Second Remote Agent", "Does second thing.",
-                            "agent-2"));
+            AgentToolEntry entry = new AdHocSubProcessCatalogueBuilder(List.of(contributor))
+                    .build(scope).tools().get(0);
 
-            AgentToolCatalogue catalogue = builder.build(scope);
+            assertEquals("Remote Agent", entry.name());
+            assertEquals("Calls a remote agent.", entry.description());
+            assertEquals("{\"type\":\"object\"}", entry.inputSchema());
+            assertEquals(Set.of("customerId"), entry.reads());
+            assertEquals(Set.of("answer"), entry.writes());
+        }
 
-            assertEquals(2, catalogue.tools().size());
-            for (AgentToolEntry entry : catalogue.tools()) {
-                assertEquals(AgentToolType.REMOTE_AGENT, entry.type());
-            }
+        @Test
+        void build_contributorReturningEmpty_keepsDefaultEntry() {
+            ActivityImpl scope = createScope("adHocScope");
+            addActivity(scope, "local", "serviceTask", "Local Task");
 
-            AgentToolEntry entry1 = catalogue.tools().get(0);
-            assertEquals("agent1", entry1.elementId());
-            assertEquals("First Remote Agent", entry1.name());
-            assertEquals("Does first thing.", entry1.description());
+            AgentToolEntry entry = new AdHocSubProcessCatalogueBuilder(
+                    List.of((activity, defaultEntry) -> Optional.empty()))
+                    .build(scope).tools().get(0);
 
-            AgentToolEntry entry2 = catalogue.tools().get(1);
-            assertEquals("agent2", entry2.elementId());
-            assertEquals("Second Remote Agent", entry2.name());
-            assertEquals("Does second thing.", entry2.description());
+            assertEquals("Local Task", entry.name());
+        }
+
+        @Test
+        void build_firstContributorReturningEntryWins() {
+            ActivityImpl scope = createScope("adHocScope");
+            addActivity(scope, "task", "serviceTask", "Task");
+
+            AgentToolEntryContributor first = (activity, defaultEntry) -> Optional.empty();
+            AgentToolEntryContributor second = (activity, defaultEntry) ->
+                    Optional.of(defaultEntry.withNameAndDescription("second", null));
+            AgentToolEntryContributor third = (activity, defaultEntry) ->
+                    Optional.of(defaultEntry.withNameAndDescription("third", null));
+
+            AgentToolEntry entry = new AdHocSubProcessCatalogueBuilder(List.of(first, second, third))
+                    .build(scope).tools().get(0);
+
+            assertEquals("second", entry.name());
         }
 
         @Test
@@ -451,66 +446,6 @@ class AdHocSubProcessCatalogueBuilderTest {
             AgentToolCatalogue catalogue = builder.build(scope);
 
             assertTrue(catalogue.tools().isEmpty());
-        }
-
-        @Test
-        void build_a2aWithBlankConfigName_fallsBackToActivityName() {
-            ActivityImpl scope = createScope("adHocScope");
-
-            ActivityImpl a2aTask = addActivity(scope, "kycAgent", "serviceTask", "KYC Verification Agent");
-            a2aTask.setProperty("a2aRemoteCallConfig",
-                    new A2aRemoteCallConfig(
-                            "http://localhost:9090/tasks/send", null,
-                            "", "Performs KYC verification checks.",
-                            "kyc-agent"));
-
-            AgentToolCatalogue catalogue = builder.build(scope);
-
-            assertEquals(1, catalogue.tools().size());
-            AgentToolEntry entry = catalogue.tools().get(0);
-            assertEquals(AgentToolType.REMOTE_AGENT, entry.type());
-            assertEquals("KYC Verification Agent", entry.name());
-            assertEquals("Performs KYC verification checks.", entry.description());
-        }
-
-        @Test
-        void build_a2aWithNullConfigName_fallsBackToActivityName() {
-            ActivityImpl scope = createScope("adHocScope");
-
-            ActivityImpl a2aTask = addActivity(scope, "fraudAgent", "serviceTask", "Fraud Detection Agent");
-            a2aTask.setProperty("a2aRemoteCallConfig",
-                    new A2aRemoteCallConfig(
-                            "http://localhost:7070/tasks/send", null,
-                            null, "Detects fraudulent transactions."));
-
-            AgentToolCatalogue catalogue = builder.build(scope);
-
-            assertEquals(1, catalogue.tools().size());
-            AgentToolEntry entry = catalogue.tools().get(0);
-            assertEquals(AgentToolType.REMOTE_AGENT, entry.type());
-            assertEquals("Fraud Detection Agent", entry.name());
-            assertEquals("Detects fraudulent transactions.", entry.description());
-        }
-
-        @Test
-        void build_a2aWithBlankConfigDescription_fallsBackToDocumentation() {
-            ActivityImpl scope = createScope("adHocScope");
-
-            ActivityImpl a2aTask = addActivity(scope, "sanctionsAgent", "serviceTask", "Sanctions Agent");
-            a2aTask.setProperty("documentation", "Checks sanctions lists and PEP databases.");
-            a2aTask.setProperty("a2aRemoteCallConfig",
-                    new A2aRemoteCallConfig(
-                            "http://localhost:6060/tasks/send", null,
-                            "Sanctions Screening Agent", "",
-                            "sanctions-agent"));
-
-            AgentToolCatalogue catalogue = builder.build(scope);
-
-            assertEquals(1, catalogue.tools().size());
-            AgentToolEntry entry = catalogue.tools().get(0);
-            assertEquals(AgentToolType.REMOTE_AGENT, entry.type());
-            assertEquals("Sanctions Screening Agent", entry.name());
-            assertEquals("Checks sanctions lists and PEP databases.", entry.description());
         }
     }
 

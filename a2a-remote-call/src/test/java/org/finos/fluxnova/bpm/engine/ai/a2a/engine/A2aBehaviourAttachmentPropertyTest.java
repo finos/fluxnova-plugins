@@ -1,5 +1,7 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.engine;
 
+import org.finos.fluxnova.bpm.engine.ai.a2a.discovery.AgentCardPrefetcher;
+
 import net.jqwik.api.*;
 import org.finos.fluxnova.bpm.engine.BpmnParseException;
 import org.finos.fluxnova.bpm.engine.ai.a2a.service.A2aInvocationService;
@@ -51,7 +53,7 @@ class A2aBehaviourAttachmentPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mockFullServiceTask(url, description);
         ScopeImpl scope = mock(ScopeImpl.class);
@@ -78,7 +80,7 @@ class A2aBehaviourAttachmentPropertyTest {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mockFullServiceTask(blankUrl, description);
         ScopeImpl scope = mock(ScopeImpl.class);
@@ -95,17 +97,17 @@ class A2aBehaviourAttachmentPropertyTest {
 
     /**
      * When fluxnova:type="a2a-remote" but <extensionElements> is missing,
-     * the parse listener returns early and no behaviour is attached.
+     * parsing fails fast with BpmnParseException and no behaviour is attached.
      *
      * <p><b>Validates: Requirements REQ-1, REQ-2</b></p>
      */
     @Property(tries = 100)
-    void missingExtensionElements_noBehaviourAttached(
+    void missingExtensionElements_throwsAndNoBehaviourAttached(
             @ForAll("nonBlankUrls") String url) {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mock(Element.class);
         when(element.attributeNS(any(Namespace.class), eq("type"))).thenReturn("a2a-remote");
@@ -114,8 +116,9 @@ class A2aBehaviourAttachmentPropertyTest {
         ScopeImpl scope = mock(ScopeImpl.class);
         ActivityImpl activity = mock(ActivityImpl.class);
 
-        // Execute
-        listener.parseServiceTask(element, scope, activity);
+        // Execute & verify: deployment-time failure
+        assertThrows(BpmnParseException.class,
+                () -> listener.parseServiceTask(element, scope, activity));
 
         // Verify: no behaviour attached
         verify(activity, never()).setActivityBehavior(any());
@@ -124,17 +127,18 @@ class A2aBehaviourAttachmentPropertyTest {
 
     /**
      * When fluxnova:type="a2a-remote" and <extensionElements> exists but
-     * <a2a-remote:config> element is missing, no behaviour is attached.
+     * <a2a-remote:config> element is missing, parsing fails fast with
+     * BpmnParseException and no behaviour is attached.
      *
      * <p><b>Validates: Requirements REQ-1, REQ-2</b></p>
      */
     @Property(tries = 100)
-    void missingConfigElement_noBehaviourAttached(
+    void missingConfigElement_throwsAndNoBehaviourAttached(
             @ForAll("nonBlankUrls") String url) {
 
         // Setup
         A2aInvocationService invocationService = mock(A2aInvocationService.class);
-        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(invocationService);
+        A2aRemoteCallParseListener listener = new A2aRemoteCallParseListener(mock(A2aRemoteCallExecutor.class), AgentCardPrefetcher.NONE);
 
         Element element = mock(Element.class);
         Element extensionElements = mock(Element.class);
@@ -145,8 +149,9 @@ class A2aBehaviourAttachmentPropertyTest {
         ScopeImpl scope = mock(ScopeImpl.class);
         ActivityImpl activity = mock(ActivityImpl.class);
 
-        // Execute
-        listener.parseServiceTask(element, scope, activity);
+        // Execute & verify: deployment-time failure
+        assertThrows(BpmnParseException.class,
+                () -> listener.parseServiceTask(element, scope, activity));
 
         // Verify: no behaviour attached
         verify(activity, never()).setActivityBehavior(any());
@@ -240,7 +245,7 @@ class A2aBehaviourAttachmentPropertyTest {
         when(element.attribute("id")).thenReturn("testTask");
 
         when(configElement.attribute("url")).thenReturn(url);
-        when(configElement.attribute("prompt")).thenReturn(null);
+        when(configElement.attribute("prompt")).thenReturn("Investigate the case");
         when(configElement.attribute("name")).thenReturn("Test Agent");
         when(configElement.attribute("description")).thenReturn(description);
         when(configElement.attribute("agent-ref")).thenReturn("test-agent");

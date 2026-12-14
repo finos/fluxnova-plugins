@@ -49,6 +49,30 @@ class AdHocActivityToolInvocationServiceImplTest {
     }
 
     @Test
+    void invoke_withArguments_passesThemAsLocalVariableNextToToolCallId() {
+        String toolId = "remoteAgent";
+        String scopeExecutionId = "scopeExecutionId";
+        AgentToolCatalogue catalogue = new AgentToolCatalogue("proc", "scope", List.of(
+                new AgentToolEntry(toolId, "Remote", "desc", Set.of(), Set.of())));
+        String arguments = "{\"prompt\":\"Investigate TX-1\"}";
+        ToolCallRequest request = new ToolCallRequest("call-7", toolId, arguments);
+
+        RuntimeService runtimeService = mock(RuntimeService.class);
+
+        ToolInvocationResult result = new AdHocActivityToolInvocationServiceImpl()
+                .invoke(runtimeService, scopeExecutionId, catalogue, request);
+
+        assertEquals(ToolInvocationResult.success("call-7"), result);
+        verify(runtimeService).triggerAdHocActivities(
+                eq(scopeExecutionId),
+                eq(List.of(toolId)),
+                eq(Map.of(toolId, Map.of(
+                        "_agentToolCallId", "call-7",
+                        "_agentToolArguments", arguments)))
+        );
+    }
+
+    @Test
     void invoke_withEmptyCatalogueTools_returnsFailure() {
         String toolId = "toolId";
 
