@@ -74,10 +74,12 @@ class A2aAuthProviderPropertyTest {
     }
 
     @Property(tries = 100)
-    void unknownAgentRefReturnsEmptyHeaders(@ForAll("agentRefs") String agentRef) {
-        // No config registered
-        Map<String, String> headers = provider.getAuthHeaders(agentRef);
-        assertTrue(headers.isEmpty());
+    void unknownAgentRefFailsClosed(@ForAll("agentRefs") String agentRef) {
+        // No config registered: the agent must not be called without authentication
+        A2aAuthenticationException ex = assertThrows(A2aAuthenticationException.class,
+                () -> provider.getAuthHeaders(agentRef));
+        assertTrue(ex.getMessage().contains(agentRef), ex.getMessage());
+        assertEquals(0, ex.getStatusCode());
     }
 
     // ========================================================================

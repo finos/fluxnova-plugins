@@ -10,6 +10,11 @@ import java.util.Map;
  * Default implementation of {@link A2aAuthProvider} that resolves authentication
  * headers from {@link A2aAuthProperties}.
  *
+ * <p>Fails closed: an {@code agent-ref} without an auth configuration is rejected with an
+ * {@link A2aAuthenticationException} instead of being called without authentication. To call
+ * an agent without authentication, either leave {@code agent-ref} out or configure
+ * {@code fluxnova.a2a.agents.<agent-ref>.auth.type: none}.
+ *
  * <p>Registered as a Spring bean with {@code @ConditionalOnMissingBean}, allowing
  * applications to override with custom logic (e.g., OAuth2 token refresh, vault lookup).
  */
@@ -30,14 +35,13 @@ public class A2aAuthProviderImpl implements A2aAuthProvider {
         }
 
         Map<String, A2aAuthProperties.AgentEntry> agents = properties.getAgents();
-        if (agents == null) {
-            return Collections.emptyMap();
-        }
-
-        A2aAuthProperties.AgentEntry agentEntry = agents.get(agentRef);
+        A2aAuthProperties.AgentEntry agentEntry = agents == null ? null : agents.get(agentRef);
         if (agentEntry == null || agentEntry.getAuth() == null) {
-            LOG.debug("No auth config found for agent-ref '{}', proceeding without auth", agentRef);
-            return Collections.emptyMap();
+            LOG.warn("No auth config found for agent-ref '{}'; refusing to call the agent without authentication",
+                    agentRef);
+            throw new A2aAuthenticationException("No authentication is configured for agent-ref '" + agentRef
+                    + "'. Configure fluxnova.a2a.agents." + agentRef + ".auth.*, or set its auth.type to 'none' "
+                    + "to call the agent without authentication.");
         }
 
         return agentEntry.getAuth().resolveHeaders();

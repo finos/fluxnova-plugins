@@ -1,6 +1,6 @@
 # a2a-remote-call
 
-Calls remote agents over the A2A protocol (v0.3.0, JSON-RPC `message/send`) from a BPMN service task. A single mechanism covers two modes: a deterministic call in the main flow, and an agentic tool inside an ad-hoc subprocess driven by an LLM.
+Calls remote agents over the A2A protocol from a BPMN service task, as a synchronous A2A v0.3.0 JSON-RPC `message/send` client (see [Protocol and auth support](#protocol-and-auth-support) for the supported subset). A single mechanism covers two modes: a deterministic call in the main flow, and an agentic tool inside an ad-hoc subprocess driven by an LLM.
 
 ## Responsibilities
 
@@ -85,7 +85,7 @@ A `prompt`-less task outside an ad-hoc subprocess is rejected at deployment.
 | `prompt` | No | Message sent to the agent. Present means deterministic mode. Supports EL. |
 | `name` | No | Display name of the agent. Used in the tool catalogue in agentic mode. |
 | `description` | No | Description shown to the LLM. A WARN is logged if blank. |
-| `agent-ref` | No | Key used to look up auth config (`fluxnova.a2a.agents.<agent-ref>.auth.*`). A WARN is logged if blank, and no auth headers are sent. |
+| `agent-ref` | No | Key used to look up auth config (`fluxnova.a2a.agents.<agent-ref>.auth.*`). If blank, a WARN is logged and no auth headers are sent. If set but not configured, the call is refused (`a2a-auth-error`), see [Authentication](#authentication). |
 | `timeout` | No | Numeric value stored on the config. A non-numeric value is logged and ignored. It is not applied to the HTTP call. Use `fluxnova.a2a.timeout` for the read timeout. |
 | `resultVariable` | No | Name of the variable that receives the response text. Defaults to `{activityId}Result`. |
 
@@ -103,7 +103,7 @@ The response text of a completed task is stored in the result variable (`resultV
 </camunda:inputOutput>
 ```
 
-Text parts of all artifacts are joined with a newline. A completed task without text artifacts yields an empty string.
+For a `Task` result, the text parts of all artifacts are joined with a newline; if the artifacts carry no text, the text of the task's status message is used. For a direct `Message` result, its text parts are used. A result without any text yields an empty string. Non-text parts (files, data) are ignored.
 
 ### How a call runs
 
@@ -121,8 +121,8 @@ The task never blocks an engine transaction:
 
 | Error code | Raised when |
 |---|---|
-| `a2a-remote-call-error` | The URL or prompt resolves to an empty value, HTTP or network failure, malformed response, JSON-RPC error, or a task state other than `completed`. |
-| `a2a-auth-error` | The remote agent answers HTTP 401 or 403. |
+| `a2a-remote-call-error` | The URL or prompt resolves to an empty value, HTTP or network failure, malformed response, JSON-RPC error, or a task state other than `completed` or `auth-required` (see [Protocol support](#protocol-and-auth-support)). The message includes the agent's status message when it sent one. |
+| `a2a-auth-error` | The remote agent answers HTTP 401 or 403, reports the task state `auth-required`, or `agent-ref` names an agent without auth configuration. |
 
 In the main flow both are `BpmnError`s and can be caught by error boundary events. For agent tools they are reported to the LLM instead.
 
@@ -150,6 +150,8 @@ In the main flow both are `BpmnError`s and can be caught by error boundary event
 ### Authentication
 
 Authentication is static configuration only. The plugin does not fetch, refresh or cache tokens. Missing bearer tokens or API-key header settings are rejected at startup by `A2aAuthConfigValidator`.
+
+The default provider fails closed: a task whose `agent-ref` has no `fluxnova.a2a.agents.<agent-ref>.auth` entry is not called, and fails with `a2a-auth-error` (no agent card is fetched for it either). To call an agent without authentication, configure `auth.type: none` for its `agent-ref`, or leave `agent-ref` out.
 
 ```yaml
 fluxnova:
@@ -196,6 +198,55 @@ Cache behaviour:
 - If a re-fetch fails, the last known good card is kept and served, so a short outage of the remote agent does not remove its skills.
 - If the very first fetch for a URL fails, nothing is cached, but the URL is remembered and retried on every scheduler run until it succeeds.
 - When a re-fetched card differs from the cached one, or a previously failed fetch succeeds, registered `AgentCardCache.AgentCardChangeListener`s are notified. The agentic modules use this to rebuild their tool catalogues so the LLM sees the new skills.
+
+## Protocol and auth support
+
+This module is a synchronous A2A v0.3.0 client for JSON-RPC `message/send`. It implements the subset below; it has not been certified against other A2A implementations.
+
+### Request
+
+| Aspect | Behaviour |
+|---|---|
+| Method | `message/send` (JSON-RPC 2.0, HTTP POST to the configured `url`) |
+| Message | One `user` message with a single text part (the prompt), `kind: "message"` and a `messageId` |
+| `messageId` | The activity instance id of the task: unique per call and the same for every send of that call, so the agent can recognise a repeated message |
+| `configuration.blocking` | Always `true`: the agent is asked to answer only once the task is in a final or interrupted state |
+| `contextId` / `taskId` | Not sent; every call starts a new conversation |
+
+### Response
+
+| Result | Outcome |
+|---|---|
+| `Message` (`kind: "message"`) | Success; its text parts are the response |
+| `Task` in state `completed` | Success; artifact text, or the status message text if there is none |
+| `failed`, `rejected`, `canceled` | `a2a-remote-call-error` with the agent's status message |
+| `input-required` | `a2a-remote-call-error`: multi-turn conversations are not supported |
+| `auth-required` | `a2a-auth-error` |
+| `submitted`, `working` | `a2a-remote-call-error`: the task is still running and this client does not poll |
+| `unknown`, any other state | `a2a-remote-call-error` |
+| JSON-RPC `error` | `a2a-remote-call-error` with code and message |
+
+### Not supported
+
+- Streaming (`message/stream`), polling (`tasks/get`), resubscription and push notifications. A long-running task must complete within the read timeout (`fluxnova.a2a.timeout`).
+- Multi-turn conversations (`input-required` follow-ups, `contextId` / `taskId` continuation).
+- Non-text request parts (files, data) and non-text response parts, which are ignored.
+- The gRPC and HTTP+JSON transports.
+- Reading `securitySchemes` from the agent card; the authenticated extended agent card.
+
+### Authentication support
+
+| Supported | Not supported |
+|---|---|
+| Static `Authorization: Bearer <token>` per `agent-ref` | OAuth 2.0 token acquisition, refresh, audience checks and revocation |
+| Static API-key header per `agent-ref` | mTLS client certificates (the plugin's HTTP client uses the JVM default TLS settings) |
+| Startup validation of configured entries | Negotiating auth from the agent card's `securitySchemes` |
+| Fail-closed for an unconfigured `agent-ref` | Built-in secrets-manager integration (credentials are Spring properties; use your secrets store's Spring property source) |
+| Replaceable `A2aAuthProvider` bean for custom schemes | |
+
+### Delivery
+
+A call is sent at most once per activity instance: it is sent only after the starting transaction commits, and it is not retried. A call in flight when the application stops is lost and the task keeps waiting; a timer boundary event handles that case.
 
 ## Key Classes
 

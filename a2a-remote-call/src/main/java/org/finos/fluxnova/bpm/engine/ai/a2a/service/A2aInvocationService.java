@@ -18,8 +18,20 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Sends synchronous A2A message/send JSON-RPC requests using Spring RestClient.
- * Clean boundary: invoke(url, prompt) → A2aInvocationResult.
+ * Sends synchronous A2A v0.3.0 {@code message/send} JSON-RPC requests using Spring RestClient.
+ *
+ * <p>Supported subset of the protocol:
+ * <ul>
+ *   <li>Request: one user {@link #buildJsonRpcRequest text message} with a {@code messageId},
+ *       sent with {@code configuration.blocking = true} so the agent answers once the task
+ *       has reached a final state.</li>
+ *   <li>Response: a direct {@code Message} result, or a {@code Task} result in any of the
+ *       v0.3.0 task states. {@code completed} is a success; every other state is reported as
+ *       a failure with the agent's status message ({@code auth-required} as an
+ *       {@link A2aAuthenticationException}).</li>
+ * </ul>
+ * Streaming ({@code message/stream}), polling with {@code tasks/get}, push notifications and
+ * multi-turn conversations ({@code input-required}) are not supported.
  */
 public class A2aInvocationService {
 
@@ -60,8 +72,29 @@ public class A2aInvocationService {
      * @throws A2aAuthenticationException if the remote agent returns HTTP 401 or 403
      */
     public A2aInvocationResult invoke(String url, String prompt, String agentRef) {
+        return invoke(url, prompt, agentRef, null);
+    }
+
+    /**
+     * Invokes a remote A2A agent with a prompt instruction, authentication and a caller-chosen
+     * message id.
+     *
+     * @param url       the remote agent's base URL (HTTP POST target)
+     * @param prompt    the instruction text to send
+     * @param agentRef  the agent reference for auth lookup (may be null)
+     * @param messageId the A2A {@code messageId} of the sent message; a stable value lets the
+     *                  remote agent recognise a repeated message. {@code null} or blank
+     *                  generates a random UUID
+     * @return A2aInvocationResult — success with responseText, or failure with errorMessage
+     * @throws A2aAuthenticationException if no authentication is configured for a given
+     *         {@code agentRef}, if the remote agent returns HTTP 401 or 403, or if it reports
+     *         the task state {@code auth-required}
+     */
+    public A2aInvocationResult invoke(String url, String prompt, String agentRef, String messageId) {
         String requestId = UUID.randomUUID().toString();
-        String requestBody = buildJsonRpcRequest(requestId, prompt);
+        String effectiveMessageId = messageId == null || messageId.isBlank()
+                ? UUID.randomUUID().toString() : messageId;
+        String requestBody = buildJsonRpcRequest(requestId, effectiveMessageId, prompt);
 
         // A2A v0.3.0: if the URL has no path (just host:port), the agent should accept
         // POST at the root. But some agents use a dedicated path. We POST to the URL as-is.
@@ -89,6 +122,9 @@ public class A2aInvocationService {
             }
             LOG.error("A2A invocation failed for URL '{}': {}", url, e.getMessage(), e);
             return A2aInvocationResult.failure("HTTP error invoking A2A agent at " + url + ": " + e.getMessage());
+        } catch (A2aAuthenticationException e) {
+            // e.g. no auth configured for the agent-ref: fail closed, never call unauthenticated
+            throw e;
         } catch (Exception e) {
             LOG.error("Unexpected error during A2A invocation for URL '{}': {}", url, e.getMessage(), e);
             return A2aInvocationResult.failure("Unexpected error invoking A2A agent at " + url + ": " + e.getMessage());
@@ -97,7 +133,12 @@ public class A2aInvocationService {
         return parseResponse(url, responseBody);
     }
 
-    private String buildJsonRpcRequest(String requestId, String prompt) {
+    /**
+     * Builds the {@code message/send} request: a single user {@code Message} (with the required
+     * {@code messageId} and {@code kind}) carrying the prompt as one text part, and
+     * {@code configuration.blocking = true}.
+     */
+    private String buildJsonRpcRequest(String requestId, String messageId, String prompt) {
         try {
             var root = OBJECT_MAPPER.createObjectNode();
             root.put("jsonrpc", "2.0");
@@ -111,6 +152,12 @@ public class A2aInvocationService {
             var part = parts.addObject();
             part.put("kind", "text");
             part.put("text", prompt);
+            message.put("messageId", messageId);
+            message.put("kind", "message");
+
+            // Ask the agent to answer only once the task is in a final (or interrupted) state;
+            // this client does not poll with tasks/get.
+            params.putObject("configuration").put("blocking", true);
 
             return OBJECT_MAPPER.writeValueAsString(root);
         } catch (Exception e) {
@@ -148,7 +195,17 @@ public class A2aInvocationService {
             return A2aInvocationResult.failure("Malformed response from A2A agent at " + url + ": missing 'result' field");
         }
 
-        // Check status.state
+        if (!resultNode.isObject()) {
+            LOG.error("A2A agent at '{}' returned a 'result' that is not an object", url);
+            return A2aInvocationResult.failure("Malformed response from A2A agent at " + url + ": 'result' is not an object");
+        }
+
+        // A2A v0.3.0: message/send returns either a Message or a Task
+        if (isMessageResult(resultNode)) {
+            return A2aInvocationResult.success(textOfParts(resultNode.get("parts")));
+        }
+
+        // Task: check status.state
         JsonNode statusNode = resultNode.get("status");
         if (statusNode == null || statusNode.isNull()) {
             LOG.error("A2A agent at '{}' returned response with no 'result.status' field", url);
@@ -162,10 +219,29 @@ public class A2aInvocationService {
         }
 
         String state = stateNode.asString();
+        String statusText = statusMessageText(statusNode);
+        String taskId = scalarText(resultNode.get("id"));
 
         return switch (state) {
-            case "completed" -> extractCompletedResult(url, resultNode);
-            case "failed" -> extractFailedResult(url, statusNode);
+            case "completed" -> extractCompletedResult(resultNode, statusText);
+            case "failed" -> failure(url, state, statusText != null ? statusText
+                    : "Remote agent task failed (no details provided)");
+            case "rejected" -> failure(url, state, "Remote agent rejected the task"
+                    + detail(statusText));
+            case "canceled" -> failure(url, state, "Remote agent task was canceled"
+                    + detail(statusText));
+            case "input-required" -> failure(url, state, "Remote agent requires more input, but multi-turn "
+                    + "conversations are not supported" + detail(statusText));
+            case "auth-required" -> {
+                LOG.error("A2A agent at '{}' reported task state auth-required", url);
+                throw new A2aAuthenticationException("Remote agent at " + url + " requires authentication "
+                        + "(task state auth-required)" + detail(statusText));
+            }
+            case "submitted", "working" -> failure(url, state, "Remote agent task is still running (state '"
+                    + state + "'" + (taskId != null ? ", task id " + taskId : "")
+                    + "); asynchronous tasks are not supported" + detail(statusText));
+            case "unknown" -> failure(url, state, "Remote agent task is in state 'unknown'"
+                    + detail(statusText));
             default -> {
                 LOG.error("A2A agent at '{}' returned unsupported task state: {}", url, state);
                 yield A2aInvocationResult.failure("Unsupported task state: " + state);
@@ -173,46 +249,90 @@ public class A2aInvocationService {
         };
     }
 
-    private A2aInvocationResult extractCompletedResult(String url, JsonNode resultNode) {
-        JsonNode artifactsNode = resultNode.get("artifacts");
-        if (artifactsNode == null || artifactsNode.isNull() || !artifactsNode.isArray() || artifactsNode.isEmpty()) {
-            return A2aInvocationResult.success("");
+    /**
+     * A result is a {@code Message} if it says so ({@code kind: "message"}), or, for agents that
+     * omit the discriminator, if it has {@code parts} but no task {@code status}.
+     */
+    private static boolean isMessageResult(JsonNode resultNode) {
+        String kind = scalarText(resultNode.get("kind"));
+        if (kind != null) {
+            return "message".equals(kind);
         }
+        JsonNode parts = resultNode.get("parts");
+        return parts != null && parts.isArray() && resultNode.get("status") == null;
+    }
 
+    /**
+     * Text of all artifacts of a completed task. Agents that answer in the status message
+     * instead of an artifact are supported: without artifact text, the status message text
+     * is used.
+     */
+    private static A2aInvocationResult extractCompletedResult(JsonNode resultNode, String statusText) {
         List<String> textParts = new ArrayList<>();
-        for (JsonNode artifact : artifactsNode) {
-            JsonNode partsNode = artifact.get("parts");
-            if (partsNode == null || !partsNode.isArray()) {
-                continue;
-            }
-            for (JsonNode part : partsNode) {
-                JsonNode kindNode = part.get("kind");
-                JsonNode textNode = part.get("text");
-                // Jackson 3: asString() throws on object/array nodes, so read scalars only
-                if (kindNode != null && kindNode.isString() && "text".equals(kindNode.asString())
-                        && textNode != null && textNode.isValueNode() && !textNode.isNull()) {
-                    textParts.add(textNode.asString());
+        JsonNode artifactsNode = resultNode.get("artifacts");
+        if (artifactsNode != null && artifactsNode.isArray()) {
+            for (JsonNode artifact : artifactsNode) {
+                String text = textOfParts(artifact.get("parts"));
+                if (!text.isEmpty()) {
+                    textParts.add(text);
                 }
             }
         }
-
-        if (textParts.isEmpty()) {
-            return A2aInvocationResult.success("");
+        if (textParts.isEmpty() && statusText != null) {
+            return A2aInvocationResult.success(statusText);
         }
-
         return A2aInvocationResult.success(String.join("\n", textParts));
     }
 
-    private A2aInvocationResult extractFailedResult(String url, JsonNode statusNode) {
+    private static A2aInvocationResult failure(String url, String state, String message) {
+        LOG.error("A2A agent at '{}' ended in task state '{}': {}", url, state, message);
+        return A2aInvocationResult.failure(message);
+    }
+
+    /** {@code ": <text>"}, or an empty string without text. */
+    private static String detail(String text) {
+        return text == null ? "" : ": " + text;
+    }
+
+    /**
+     * Text of {@code status.message}. In A2A v0.3.0 this is a {@code Message} object, whose text
+     * parts are joined; a plain string (sent by some agents) is accepted as well. Returns
+     * {@code null} if there is no non-blank text.
+     */
+    private static String statusMessageText(JsonNode statusNode) {
         JsonNode messageNode = statusNode.get("message");
-        String errorDetails;
-        if (messageNode != null && messageNode.isString() && !messageNode.asString().isBlank()) {
-            errorDetails = messageNode.asString();
-        } else {
-            errorDetails = "Remote agent task failed (no details provided)";
+        if (messageNode == null || messageNode.isNull()) {
+            return null;
         }
-        LOG.error("A2A agent at '{}' reported task failure: {}", url, errorDetails);
-        return A2aInvocationResult.failure(errorDetails);
+        String text = messageNode.isString() ? messageNode.asString()
+                : messageNode.isObject() ? textOfParts(messageNode.get("parts")) : "";
+        return text.isBlank() ? null : text;
+    }
+
+    /**
+     * Joins the {@code text} parts of a parts array with a newline. Parts of other kinds
+     * (file, data) and non-scalar values are skipped. Returns an empty string if there is no
+     * text.
+     */
+    private static String textOfParts(JsonNode partsNode) {
+        if (partsNode == null || !partsNode.isArray()) {
+            return "";
+        }
+        List<String> texts = new ArrayList<>();
+        for (JsonNode part : partsNode) {
+            JsonNode textNode = part.get("text");
+            // Jackson 3: asString() throws on object/array nodes, so read scalars only
+            if ("text".equals(scalarText(part.get("kind")))
+                    && textNode != null && textNode.isValueNode() && !textNode.isNull()) {
+                texts.add(textNode.asString());
+            }
+        }
+        return String.join("\n", texts);
+    }
+
+    /** Text of a string node, or {@code null} for a missing or non-string node. */
+    private static String scalarText(JsonNode node) {
+        return node != null && node.isString() ? node.asString() : null;
     }
 
     private String extractJsonRpcError(JsonNode errorNode) {

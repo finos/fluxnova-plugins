@@ -152,19 +152,20 @@ class A2aRemoteCallActivityBehaviourTest {
         A2aRemoteCallExecutor executor = new A2aRemoteCallExecutor(service, mock(ExecutorService.class));
         A2aCallRequest request = new A2aCallRequest("e", "ai", "task1", "http://host", "p", "ref");
 
-        when(service.invoke("http://host", "p", "ref")).thenReturn(A2aInvocationResult.success("ok"));
+        // the activity instance id ("ai") is sent as the A2A messageId
+        when(service.invoke("http://host", "p", "ref", "ai")).thenReturn(A2aInvocationResult.success("ok"));
         assertEquals(A2aCallOutcome.success("ok"), executor.invoke(request));
 
-        when(service.invoke("http://host", "p", "ref")).thenReturn(A2aInvocationResult.failure("boom"));
+        when(service.invoke("http://host", "p", "ref", "ai")).thenReturn(A2aInvocationResult.failure("boom"));
         assertEquals(A2aCallOutcome.failure("a2a-remote-call-error", "boom"), executor.invoke(request));
 
-        when(service.invoke("http://host", "p", "ref")).thenThrow(new A2aAuthenticationException(401, "denied"));
+        when(service.invoke("http://host", "p", "ref", "ai")).thenThrow(new A2aAuthenticationException(401, "denied"));
         A2aCallOutcome auth = executor.invoke(request);
         assertFalse(auth.success());
         assertEquals("a2a-auth-error", auth.errorCode());
 
         reset(service);
-        when(service.invoke("http://host", "p", "ref")).thenThrow(new IllegalStateException("bug"));
+        when(service.invoke("http://host", "p", "ref", "ai")).thenThrow(new IllegalStateException("bug"));
         A2aCallOutcome unexpected = executor.invoke(request);
         assertEquals("a2a-remote-call-error", unexpected.errorCode());
         assertTrue(unexpected.errorMessage().contains("bug"));

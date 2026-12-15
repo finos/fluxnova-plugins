@@ -105,8 +105,10 @@ public class A2aRemoteCallExecutor implements AutoCloseable {
     A2aCallOutcome invoke(A2aCallRequest request) {
         LOG.debug("A2A - Invoking remote agent at '{}' for activity '{}'", request.url(), request.activityId());
         try {
-            A2aInvocationResult result =
-                    invocationService.invoke(request.url(), request.prompt(), request.agentRef());
+            // The activity instance id is the A2A messageId: it is unique per call, and the same
+            // for every send of that call, so the remote agent can recognise a repeated message.
+            A2aInvocationResult result = invocationService.invoke(
+                    request.url(), request.prompt(), request.agentRef(), request.activityInstanceId());
             if (result.success()) {
                 return A2aCallOutcome.success(result.responseText());
             }

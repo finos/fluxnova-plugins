@@ -146,6 +146,7 @@ class A2aAuthIntegrationTest {
     @Test
     @DisplayName("HTTP 401 throws A2aAuthenticationException")
     void http401ThrowsAuthException() {
+        configureBearerAgent("aml-agent", "expired-token");
         wireMockServer.stubFor(post(urlEqualTo("/"))
                 .willReturn(aResponse()
                         .withStatus(401)
@@ -181,15 +182,42 @@ class A2aAuthIntegrationTest {
     // ========================================================================
 
     @Test
-    @DisplayName("No auth properties → validator passes, provider returns empty")
+    @DisplayName("No auth properties → validator passes, no agent-ref means no auth, unknown agent-ref fails closed")
     void noConfigStartsCleanly() {
         A2aAuthProperties emptyProps = new A2aAuthProperties();
         A2aAuthConfigValidator validator = new A2aAuthConfigValidator(emptyProps);
         A2aAuthProviderImpl provider = new A2aAuthProviderImpl(emptyProps);
 
         assertDoesNotThrow(validator::validate);
-        assertTrue(provider.getAuthHeaders("anything").isEmpty());
         assertTrue(provider.getAuthHeaders(null).isEmpty());
+        assertThrows(A2aAuthenticationException.class, () -> provider.getAuthHeaders("anything"));
+    }
+
+    @Test
+    @DisplayName("Unconfigured agent-ref → no request is sent, A2aAuthenticationException")
+    void unconfiguredAgentRefSendsNoRequest() {
+        wireMockServer.stubFor(post(urlEqualTo("/")).willReturn(okJson("{}")));
+        String url = wireMockServer.baseUrl() + "/";
+
+        A2aAuthenticationException ex = assertThrows(A2aAuthenticationException.class,
+                () -> invocationService.invoke(url, "prompt", "not-configured-agent"));
+
+        assertTrue(ex.getMessage().contains("not-configured-agent"), ex.getMessage());
+        wireMockServer.verify(0, postRequestedFor(urlEqualTo("/")));
+    }
+
+    @Test
+    @DisplayName("auth.type none → called without auth headers")
+    void explicitNoneCallsWithoutAuth() {
+        A2aAgentAuthConfig auth = new A2aAgentAuthConfig();
+        auth.setType(A2aAgentAuthConfig.AuthType.NONE);
+        A2aAuthProperties.AgentEntry entry = new A2aAuthProperties.AgentEntry();
+        entry.setAuth(auth);
+        Map<String, A2aAuthProperties.AgentEntry> agents = new HashMap<>(properties.getAgents());
+        agents.put("open-agent", entry);
+        properties.setAgents(agents);
+
+        assertTrue(authProvider.getAuthHeaders("open-agent").isEmpty());
     }
 
     // ========================================================================

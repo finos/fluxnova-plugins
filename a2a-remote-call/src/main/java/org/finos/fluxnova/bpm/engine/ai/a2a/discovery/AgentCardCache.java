@@ -1,6 +1,7 @@
 package org.finos.fluxnova.bpm.engine.ai.a2a.discovery;
 
 import org.finos.fluxnova.bpm.engine.ai.a2a.auth.A2aAuthProvider;
+import org.finos.fluxnova.bpm.engine.ai.a2a.auth.A2aAuthenticationException;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.AgentCard;
 import org.finos.fluxnova.bpm.engine.ai.a2a.model.AgentSkill;
 import org.slf4j.Logger;
@@ -299,6 +300,9 @@ public class AgentCardCache {
                     .body(String.class);
         } catch (RestClientException e) {
             LOG.warn("Failed to fetch agent card from '{}': {}", url, e.getMessage());
+            return Optional.empty();
+        } catch (A2aAuthenticationException e) {
+            LOG.warn("Not fetching agent card from '{}': {}", url, e.getMessage());
             return Optional.empty();
         } catch (Exception e) {
             LOG.warn("Unexpected error fetching agent card from '{}': {}", url, e.getMessage());

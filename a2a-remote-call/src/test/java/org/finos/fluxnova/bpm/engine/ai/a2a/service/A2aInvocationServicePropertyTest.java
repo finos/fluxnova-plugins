@@ -112,6 +112,161 @@ class A2aInvocationServicePropertyTest {
         assertEquals(1, parts.size(), "message.parts must have exactly one element");
         assertEquals("text", parts.get(0).get("kind").asString(), "parts[0].kind must be 'text'");
         assertEquals(prompt, parts.get(0).get("text").asString(), "parts[0].text must equal the prompt");
+
+        // A2A v0.3.0 Message: messageId and kind are required
+        assertEquals("message", message.get("kind").asString(), "message.kind must be 'message'");
+        String messageId = message.get("messageId").asString();
+        assertDoesNotThrow(() -> UUID.fromString(messageId), "default messageId must be a UUID");
+
+        // the client does not poll, so it asks for a blocking answer
+        assertTrue(params.get("configuration").get("blocking").asBoolean(),
+                "params.configuration.blocking must be true");
+    }
+
+    // ========================================================================
+    // A2A v0.3.0 conformance: messageId, Message results, task states
+    // ========================================================================
+
+    @Example
+    void givenMessageId_isSentAsIs() throws Exception {
+        wireMockServer.resetAll();
+        wireMockServer.stubFor(post(urlEqualTo("/")).willReturn(okJson(buildCompletedResponse("ok"))));
+
+        createService().invoke(wireMockServer.baseUrl() + "/", "p", null, "amlAgent:4f2c-activity-instance");
+
+        JsonNode sent = OBJECT_MAPPER.readTree(
+                wireMockServer.findAll(postRequestedFor(urlEqualTo("/"))).get(0).getBodyAsString());
+        assertEquals("amlAgent:4f2c-activity-instance",
+                sent.get("params").get("message").get("messageId").asString());
+    }
+
+    @Example
+    void directMessageResult_isSuccessWithItsText() {
+        A2aInvocationResult result = invokeWithResult("""
+                {"messageId":"m-1","role":"agent","kind":"message",
+                 "parts":[{"kind":"text","text":"line 1"},{"kind":"data","data":{"x":1}},
+                          {"kind":"text","text":"line 2"}]}""");
+
+        assertTrue(result.success(), String.valueOf(result.errorMessage()));
+        assertEquals("line 1\nline 2", result.responseText());
+    }
+
+    @Example
+    void messageResultWithoutKind_isRecognisedByItsParts() {
+        A2aInvocationResult result = invokeWithResult("""
+                {"messageId":"m-1","role":"agent","parts":[{"kind":"text","text":"hello"}]}""");
+
+        assertTrue(result.success(), String.valueOf(result.errorMessage()));
+        assertEquals("hello", result.responseText());
+    }
+
+    @Example
+    void completedWithoutArtifacts_usesStatusMessageText() {
+        A2aInvocationResult result = invokeWithResult("""
+                {"id":"t-1","kind":"task","status":{"state":"completed",
+                 "message":{"messageId":"m-2","role":"agent","kind":"message",
+                            "parts":[{"kind":"text","text":"answered in the status"}]}}}""");
+
+        assertTrue(result.success());
+        assertEquals("answered in the status", result.responseText());
+    }
+
+    @Example
+    void completedWithArtifacts_prefersArtifactsOverStatusMessage() {
+        A2aInvocationResult result = invokeWithResult("""
+                {"id":"t-1","kind":"task","status":{"state":"completed",
+                 "message":{"role":"agent","parts":[{"kind":"text","text":"status text"}]}},
+                 "artifacts":[{"artifactId":"a","parts":[{"kind":"text","text":"artifact text"}]}]}""");
+
+        assertTrue(result.success());
+        assertEquals("artifact text", result.responseText());
+    }
+
+    @Example
+    void failedWithMessageObject_reportsTheAgentsReason() {
+        A2aInvocationResult result = invokeWithResult(taskInState("failed", "Sanctions list unavailable"));
+
+        assertFalse(result.success());
+        assertEquals("Sanctions list unavailable", result.errorMessage());
+    }
+
+    @Example
+    void failedWithoutMessage_reportsNoDetails() {
+        A2aInvocationResult result = invokeWithResult(taskInState("failed", null));
+
+        assertFalse(result.success());
+        assertEquals("Remote agent task failed (no details provided)", result.errorMessage());
+    }
+
+    @Example
+    void failedWithStringMessage_isStillAccepted() {
+        A2aInvocationResult result = invokeWithResult("""
+                {"id":"t-1","kind":"task","status":{"state":"failed","message":"legacy string reason"}}""");
+
+        assertFalse(result.success());
+        assertEquals("legacy string reason", result.errorMessage());
+    }
+
+    @Example
+    void interruptedAndTerminalStates_areFailuresWithTheAgentsMessage() {
+        assertFailure(taskInState("rejected", "not my job"), "rejected the task: not my job");
+        assertFailure(taskInState("canceled", "stopped by operator"), "was canceled: stopped by operator");
+        assertFailure(taskInState("input-required", "which account?"),
+                "requires more input, but multi-turn conversations are not supported: which account?");
+        assertFailure(taskInState("unknown", null), "in state 'unknown'");
+    }
+
+    @Example
+    void runningStates_areFailuresNamingTheTask() {
+        for (String state : List.of("submitted", "working")) {
+            A2aInvocationResult result = invokeWithResult(taskInState(state, null));
+
+            assertFalse(result.success(), state);
+            assertTrue(result.errorMessage().contains("still running (state '" + state + "', task id t-1)"),
+                    result.errorMessage());
+            assertTrue(result.errorMessage().contains("asynchronous tasks are not supported"),
+                    result.errorMessage());
+        }
+    }
+
+    @Example
+    void authRequired_throwsAuthenticationException() {
+        wireMockServer.resetAll();
+        wireMockServer.stubFor(post(urlEqualTo("/"))
+                .willReturn(okJson(jsonRpcResult(taskInState("auth-required", "log in first")))));
+
+        org.finos.fluxnova.bpm.engine.ai.a2a.auth.A2aAuthenticationException ex = assertThrows(
+                org.finos.fluxnova.bpm.engine.ai.a2a.auth.A2aAuthenticationException.class,
+                () -> createService().invoke(wireMockServer.baseUrl() + "/", "p"));
+
+        assertTrue(ex.getMessage().contains("auth-required"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("log in first"), ex.getMessage());
+    }
+
+    private void assertFailure(String task, String expectedMessagePart) {
+        A2aInvocationResult result = invokeWithResult(task);
+        assertFalse(result.success(), task);
+        assertTrue(result.errorMessage().contains(expectedMessagePart),
+                "expected '" + expectedMessagePart + "' in: " + result.errorMessage());
+    }
+
+    private A2aInvocationResult invokeWithResult(String resultJson) {
+        wireMockServer.resetAll();
+        wireMockServer.stubFor(post(urlEqualTo("/")).willReturn(okJson(jsonRpcResult(resultJson))));
+        return createService().invoke(wireMockServer.baseUrl() + "/", "p");
+    }
+
+    private static String jsonRpcResult(String resultJson) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":" + resultJson + "}";
+    }
+
+    /** A v0.3.0 task in the given state, with an optional agent status message. */
+    private static String taskInState(String state, String statusText) {
+        String message = statusText == null ? ""
+                : ",\"message\":{\"messageId\":\"m-9\",\"role\":\"agent\",\"kind\":\"message\","
+                        + "\"parts\":[{\"kind\":\"text\",\"text\":\"" + statusText + "\"}]}";
+        return "{\"id\":\"t-1\",\"contextId\":\"c-1\",\"kind\":\"task\",\"status\":{\"state\":\""
+                + state + "\"" + message + "}}";
     }
 
     // ========================================================================
@@ -159,7 +314,7 @@ class A2aInvocationServicePropertyTest {
     /**
      * Property 13: Unsupported and Malformed Responses Are Always Failures
      *
-     * <p>For any state other than "completed" or "failed", the service always returns
+     * <p>For any state that is not an A2A v0.3.0 task state, the service always returns
      * a failure result indicating unsupported task state.</p>
      *
      * <p><b>Validates: Requirements 5.7</b></p>
@@ -269,10 +424,15 @@ class A2aInvocationServicePropertyTest {
 
     @Provide
     Arbitrary<String> unsupportedStates() {
+        // States are case-sensitive in A2A v0.3.0, so upper-case and suffixed variants of real
+        // states are not states either; the exact v0.3.0 states are handled explicitly.
+        List<String> specStates = List.of("submitted", "working", "input-required", "completed",
+                "canceled", "failed", "rejected", "auth-required", "unknown");
         return Arbitraries.of(
                 "working", "input-required", "pending", "submitted",
                 "running", "queued", "paused", "canceled", "unknown"
-        ).flatMap(base -> Arbitraries.of(base, base.toUpperCase(), base + "-extra"));
+        ).flatMap(base -> Arbitraries.of(base, base.toUpperCase(), base + "-extra"))
+                .filter(state -> !specStates.contains(state));
     }
 
     @Provide

@@ -26,7 +26,20 @@ public class A2aAuthenticationException extends RuntimeException {
     }
 
     /**
-     * @return the HTTP status code (401 or 403)
+     * Creates an authentication exception that is not caused by an HTTP status, for example
+     * when no authentication is configured for an {@code agent-ref}, or when the remote agent
+     * reports the task state {@code auth-required}. {@link #getStatusCode()} returns 0.
+     *
+     * @param message the reason
+     */
+    public A2aAuthenticationException(String message) {
+        super(message);
+        this.statusCode = 0;
+        this.responseBody = null;
+    }
+
+    /**
+     * @return the HTTP status code (401 or 403), or 0 if the failure was not an HTTP status
      */
     public int getStatusCode() {
         return statusCode;
