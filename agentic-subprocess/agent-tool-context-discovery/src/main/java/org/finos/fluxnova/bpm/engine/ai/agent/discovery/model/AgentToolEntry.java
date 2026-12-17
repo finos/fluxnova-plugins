@@ -18,11 +18,33 @@ import java.util.Set;
  *                    {@code null}, but may be empty
  * @param writes      process variable names written as outputs by this tool; never
  *                    {@code null}, but may be empty
+ * @param inputSchema JSON schema of the arguments the LLM may pass when calling the tool;
+ *                    {@code null} means the tool takes no arguments. The arguments the LLM
+ *                    sends are handed to the activity as the
+ *                    {@code AgentToolVariables#TOOL_ARGUMENTS} local variable.
  */
 public record AgentToolEntry(
     String elementId,
     String name,
     String description,
     Set<String> reads,
-    Set<String> writes
-) {}
+    Set<String> writes,
+    String inputSchema
+) {
+
+    /** Creates an entry for a tool that takes no arguments. */
+    public AgentToolEntry(String elementId, String name, String description,
+                          Set<String> reads, Set<String> writes) {
+        this(elementId, name, description, reads, writes, null);
+    }
+
+    /** Returns a copy of this entry with a different name and description. */
+    public AgentToolEntry withNameAndDescription(String newName, String newDescription) {
+        return new AgentToolEntry(elementId, newName, newDescription, reads, writes, inputSchema);
+    }
+
+    /** Returns a copy of this entry with a different input schema. */
+    public AgentToolEntry withInputSchema(String newInputSchema) {
+        return new AgentToolEntry(elementId, name, description, reads, writes, newInputSchema);
+    }
+}

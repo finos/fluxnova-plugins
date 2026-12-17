@@ -1,6 +1,7 @@
 package org.finos.fluxnova.bpm.engine.ai.agent.discovery.extract;
 
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolCatalogue;
+import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.AgentToolEntry;
 import org.finos.fluxnova.bpm.engine.impl.core.variable.mapping.InputParameter;
 import org.finos.fluxnova.bpm.engine.impl.core.variable.mapping.IoMapping;
 import org.finos.fluxnova.bpm.engine.impl.core.variable.mapping.OutputParameter;
@@ -365,6 +366,86 @@ class AdHocSubProcessCatalogueBuilderTest {
 
             assertEquals("proc:1", catalogue.processDefinitionId());
             assertEquals("agent1", catalogue.elementId());
+        }
+    }
+
+    @Nested
+    class Contributors {
+
+        @Test
+        void build_withoutContributors_usesDefaultEntry() {
+            ActivityImpl scope = createScope("adHocScope");
+            ActivityImpl task = addActivity(scope, "enrichData", "serviceTask", "Enrich Data");
+            task.setProperty("documentation", "Enriches transaction data.");
+
+            AgentToolEntry entry = builder.build(scope).tools().get(0);
+
+            assertEquals("enrichData", entry.elementId());
+            assertEquals("Enrich Data", entry.name());
+            assertEquals("Enriches transaction data.", entry.description());
+            assertNull(entry.inputSchema());
+        }
+
+        @Test
+        void build_contributorEntryReplacesDefault_andKeepsReadsWrites() {
+            ActivityImpl scope = createScope("adHocScope");
+            ActivityImpl task = addActivity(scope, "remote", "serviceTask", "Remote");
+            IoMapping io = new IoMapping();
+            io.addInputParameter(new InputParameter("cid", elProvider("${customerId}")));
+            io.addOutputParameter(new OutputParameter("answer", elProvider("${remoteResult}")));
+            task.setIoMapping(io);
+
+            AgentToolEntryContributor contributor = (activity, defaultEntry) -> "remote".equals(activity.getId())
+                    ? Optional.of(defaultEntry.withNameAndDescription("Remote Agent", "Calls a remote agent.")
+                            .withInputSchema("{\"type\":\"object\"}"))
+                    : Optional.empty();
+
+            AgentToolEntry entry = new AdHocSubProcessCatalogueBuilder(List.of(contributor))
+                    .build(scope).tools().get(0);
+
+            assertEquals("Remote Agent", entry.name());
+            assertEquals("Calls a remote agent.", entry.description());
+            assertEquals("{\"type\":\"object\"}", entry.inputSchema());
+            assertEquals(Set.of("customerId"), entry.reads());
+            assertEquals(Set.of("answer"), entry.writes());
+        }
+
+        @Test
+        void build_contributorReturningEmpty_keepsDefaultEntry() {
+            ActivityImpl scope = createScope("adHocScope");
+            addActivity(scope, "local", "serviceTask", "Local Task");
+
+            AgentToolEntry entry = new AdHocSubProcessCatalogueBuilder(
+                    List.of((activity, defaultEntry) -> Optional.empty()))
+                    .build(scope).tools().get(0);
+
+            assertEquals("Local Task", entry.name());
+        }
+
+        @Test
+        void build_firstContributorReturningEntryWins() {
+            ActivityImpl scope = createScope("adHocScope");
+            addActivity(scope, "task", "serviceTask", "Task");
+
+            AgentToolEntryContributor first = (activity, defaultEntry) -> Optional.empty();
+            AgentToolEntryContributor second = (activity, defaultEntry) ->
+                    Optional.of(defaultEntry.withNameAndDescription("second", null));
+            AgentToolEntryContributor third = (activity, defaultEntry) ->
+                    Optional.of(defaultEntry.withNameAndDescription("third", null));
+
+            AgentToolEntry entry = new AdHocSubProcessCatalogueBuilder(List.of(first, second, third))
+                    .build(scope).tools().get(0);
+
+            assertEquals("second", entry.name());
+        }
+
+        @Test
+        void build_emptyScope_returnsEmptyCatalogue() {
+            ActivityImpl scope = createScope("adHocScope");
+
+            AgentToolCatalogue catalogue = builder.build(scope);
+
+            assertTrue(catalogue.tools().isEmpty());
         }
     }
 

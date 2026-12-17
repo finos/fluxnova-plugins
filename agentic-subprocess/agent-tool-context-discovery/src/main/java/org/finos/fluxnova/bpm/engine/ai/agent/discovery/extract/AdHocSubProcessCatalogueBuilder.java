@@ -11,6 +11,8 @@ import org.finos.fluxnova.bpm.engine.impl.core.variable.mapping.value.ParameterV
 import org.finos.fluxnova.bpm.engine.impl.el.ElValueProvider;
 import org.finos.fluxnova.bpm.engine.impl.pvm.process.ActivityImpl;
 import org.finos.fluxnova.bpm.engine.impl.scripting.ScriptValueProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.util.regex.Matcher;
@@ -19,26 +21,57 @@ import java.util.stream.Collectors;
 
 public class AdHocSubProcessCatalogueBuilder implements AgentToolCatalogueBuilder {
 
+    private static final Logger LOG = LoggerFactory.getLogger(AdHocSubProcessCatalogueBuilder.class);
+
     private static final Pattern SIMPLE_EL =
             Pattern.compile("^\\s*\\$\\{\\s*([a-zA-Z_]\\w*)(?:\\.[a-zA-Z_]\\w*)*\\s*\\}\\s*$");
+
+    private final List<AgentToolEntryContributor> contributors;
+
+    /**
+     * @param contributors consulted in order for each tool activity; the first one that
+     *                     returns an entry wins. May be empty.
+     */
+    public AdHocSubProcessCatalogueBuilder(List<AgentToolEntryContributor> contributors) {
+        this.contributors = List.copyOf(contributors);
+    }
+
+    /** Creates a builder that describes every tool from its BPMN activity only. */
+    public AdHocSubProcessCatalogueBuilder() {
+        this(List.of());
+    }
 
     @Override
     public AgentToolCatalogue build(ActivityImpl scope) {
         List<AgentToolEntry> tools = scope.getActivities().stream()
                 .filter(a -> AdHocSubProcessValidationHelper
                         .isStartableActivityInAdHocScope(scope, a))
-                .map(a -> new AgentToolEntry(
-                        a.getId(),
-                        (String) a.getProperty("name"),
-                        extractDocumentation(a),
-                        extractReads(a),
-                        extractWrites(a)))
+                .map(this::buildToolEntry)
                 .toList();
 
         return new AgentToolCatalogue(
                 scope.getProcessDefinition().getId(),
                 scope.getId(),
                 tools);
+    }
+
+    private AgentToolEntry buildToolEntry(ActivityImpl activity) {
+        AgentToolEntry defaultEntry = new AgentToolEntry(
+                activity.getId(),
+                (String) activity.getProperty("name"),
+                extractDocumentation(activity),
+                extractReads(activity),
+                extractWrites(activity));
+
+        for (AgentToolEntryContributor contributor : contributors) {
+            Optional<AgentToolEntry> contributed = contributor.contribute(activity, defaultEntry);
+            if (contributed.isPresent()) {
+                LOG.debug("Tool '{}' described by contributor {}",
+                        activity.getId(), contributor.getClass().getName());
+                return contributed.get();
+            }
+        }
+        return defaultEntry;
     }
 
     private String extractDocumentation(ActivityImpl activity) {

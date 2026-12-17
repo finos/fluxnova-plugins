@@ -13,11 +13,8 @@ import org.finos.fluxnova.bpm.engine.shared.model.LlmResponse;
 import org.finos.fluxnova.bpm.engine.shared.model.ToolCallRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.ai.openai.api.OpenAiApi;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.RestClient;
+import org.springframework.ai.openai.OpenAiChatOptions;
 
-import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,12 +63,13 @@ class SpringAiLlmServiceHttpIntegrationTest {
                 // System prompt is the first message
                 .withRequestBody(matchingJsonPath("$.messages[0].role", equalTo("system")))
                 .withRequestBody(matchingJsonPath("$.messages[0].content", containing(config().systemPrompt())))
+                // Context system message sits right after the system prompt (not trailing), so the
+                // last message stays a user/tool turn. See ConversationMapper#toSpringAi.
+                .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("system")))
+                .withRequestBody(matchingJsonPath("$.messages[1].content", containing("customerId = c-42")))
                 // User message
-                .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("user")))
-                .withRequestBody(matchingJsonPath("$.messages[1].content", equalTo("Run a credit check")))
-                // Context system message (appended last)
-                .withRequestBody(matchingJsonPath("$.messages[2].role", equalTo("system")))
-                .withRequestBody(matchingJsonPath("$.messages[2].content", containing("customerId = c-42")))
+                .withRequestBody(matchingJsonPath("$.messages[2].role", equalTo("user")))
+                .withRequestBody(matchingJsonPath("$.messages[2].content", equalTo("Run a credit check")))
                 // Tools array — verify the tool schema format on the wire
                 .withRequestBody(matchingJsonPath("$.tools[0].type", equalTo("function")))
                 .withRequestBody(matchingJsonPath("$.tools[0].function.name", equalTo("creditScoreCheck")))
@@ -117,17 +115,20 @@ class SpringAiLlmServiceHttpIntegrationTest {
         verify(postRequestedFor(urlEqualTo(CHAT_COMPLETIONS_PATH))
                 // messages[0] = system prompt
                 .withRequestBody(matchingJsonPath("$.messages[0].role", equalTo("system")))
-                // messages[1] = user
-                .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("user")))
-                .withRequestBody(matchingJsonPath("$.messages[1].content", equalTo("Run a credit check")))
-                // messages[2] = assistant with tool_calls
-                .withRequestBody(matchingJsonPath("$.messages[2].role", equalTo("assistant")))
-                .withRequestBody(matchingJsonPath("$.messages[2].tool_calls[0].id", equalTo("call_1")))
-                .withRequestBody(matchingJsonPath("$.messages[2].tool_calls[0].function.name", equalTo("creditScoreCheck")))
-                // messages[3] = tool result
-                .withRequestBody(matchingJsonPath("$.messages[3].role", equalTo("tool")))
-                .withRequestBody(matchingJsonPath("$.messages[3].tool_call_id", equalTo("call_1")))
-                .withRequestBody(matchingJsonPath("$.messages[3].content", equalTo("[750]")))
+                // messages[1] = context system message (context is non-empty in this test)
+                .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("system")))
+                .withRequestBody(matchingJsonPath("$.messages[1].content", containing("customerId = c-42")))
+                // messages[2] = user
+                .withRequestBody(matchingJsonPath("$.messages[2].role", equalTo("user")))
+                .withRequestBody(matchingJsonPath("$.messages[2].content", equalTo("Run a credit check")))
+                // messages[3] = assistant with tool_calls
+                .withRequestBody(matchingJsonPath("$.messages[3].role", equalTo("assistant")))
+                .withRequestBody(matchingJsonPath("$.messages[3].tool_calls[0].id", equalTo("call_1")))
+                .withRequestBody(matchingJsonPath("$.messages[3].tool_calls[0].function.name", equalTo("creditScoreCheck")))
+                // messages[4] = tool result
+                .withRequestBody(matchingJsonPath("$.messages[4].role", equalTo("tool")))
+                .withRequestBody(matchingJsonPath("$.messages[4].tool_call_id", equalTo("call_1")))
+                .withRequestBody(matchingJsonPath("$.messages[4].content", equalTo("[750]")))
         );
 
         // No tool calls
@@ -188,19 +189,17 @@ class SpringAiLlmServiceHttpIntegrationTest {
     }
 
     private SpringAiLlmService buildService(WireMockRuntimeInfo wmInfo) {
-        RestClient.Builder restClientBuilder = RestClient.builder()
-                .requestFactory(new JdkClientHttpRequestFactory(
-                        HttpClient.newBuilder()
-                                .version(HttpClient.Version.HTTP_1_1)
-                                .build()));
-
-        OpenAiApi api = OpenAiApi.builder()
-                .baseUrl(wmInfo.getHttpBaseUrl())
-                .apiKey("test-key")
-                .restClientBuilder(restClientBuilder)
-                .build();
+        // Spring AI 2.x builds OpenAiChatModel on the official OpenAI Java SDK; the old
+        // OpenAiApi/RestClient wiring no longer exists. The model creates its own HTTP client
+        // from these options. The base URL includes /v1 and the SDK appends /chat/completions.
+        // Retries are disabled so each test sees exactly one request.
         OpenAiChatModel chatModel = OpenAiChatModel.builder()
-                .openAiApi(api)
+                .options(OpenAiChatOptions.builder()
+                        .baseUrl(wmInfo.getHttpBaseUrl() + "/v1")
+                        .apiKey("test-key")
+                        .model("gpt-4")
+                        .maxRetries(0)
+                        .build())
                 .build();
 
         AgentProviderRegistry registry = new AgentProviderRegistry(() -> Map.of("openai", chatModel));

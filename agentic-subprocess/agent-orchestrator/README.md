@@ -58,6 +58,24 @@ flowchart TD
     style K fill:#fff4e1
 ```
 
+### Tool activity contract
+
+Every tool is a BPMN activity started with `RuntimeService#triggerAdHocActivities`, so history, listeners, I/O mappings, boundary events and incidents apply to it as to any activity. The orchestrator does not know about specific activity types; a plugin that provides a custom activity (for example a remote agent call) plugs in through this contract and the extension points of `agent-tool-context-discovery`.
+
+The started activity receives these local variables (constants in `AgentToolVariables`):
+
+| Variable | Set by | Description |
+|---|---|---|
+| `_agentToolCallId` | orchestrator | Correlation id of the LLM tool call |
+| `_agentToolArguments` | orchestrator | Raw JSON arguments of the tool call; only set when the LLM sent arguments (tools declare their arguments through `AgentToolEntry#inputSchema`) |
+| `_agentToolError` | activity | Optional. When set at activity end, the tool call is reported to the LLM as failed with this message (`error: <message>`) instead of succeeded |
+
+An activity that cannot do its work can set `_agentToolError` and complete normally, so the agent can react to the failure, instead of raising a BPMN error or an incident.
+
+### Per-turn catalogue enrichment
+
+Beans implementing `AgentToolCatalogueEnricher` are applied, in order, to the resolved tool catalogue on every turn, against the scope execution. They are meant for tool descriptions that depend on the running instance, for example a description derived from an expression such as `${agentUrl}`. A failing enricher is logged and skipped, so the turn is not rolled back.
+
 ### State variables
 
 The orchestrator stores all transient state as process-local variables on the scope execution. No external storage is required.

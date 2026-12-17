@@ -94,6 +94,16 @@ flowchart TD
     style D fill:#e8f5e9
 ```
 
+### Extension points for custom tool activities
+
+Plugins that provide their own activity types (for example `a2a-remote-call` for remote A2A agents) describe their tools to the LLM without the agentic subprocess depending on them:
+
+- **`AgentToolEntryContributor`** (build time). Every startable activity first gets a default `AgentToolEntry` from its name, documentation and I/O mappings. Contributor beans are then asked in order; the first that returns an entry for the activity wins. A contributor can change the name and description and declare an `inputSchema` for the tool's arguments. Catalogues are cached per process definition, so contributors must not perform blocking I/O.
+- **`AgentToolCatalogueEnricher`** (every turn). Applied by the orchestrator to the resolved catalogue against the scope execution, for descriptions that depend on the running instance. Enrichers return a new catalogue and never modify the cached one.
+- **`AgentToolCatalogueRegistry.invalidateAll()`**. Clears the cached catalogues so they are rebuilt on next access, for example when metadata a contributor depends on changes.
+
+The activity itself is always started and run by the engine like any other tool; see the tool activity contract in the `agent-orchestrator` README.
+
 ## Customisation
 
 Both catalogue building and context extraction are strategy interfaces. Register a Spring bean to override either default:
@@ -124,6 +134,8 @@ public AgentContextSpecBuilder myCustomContextSpecBuilder() {
 | `AgentToolCatalogueBuilder` | `...discovery.extract` | Strategy interface for building a tool catalogue from an `ActivityImpl` |
 | `AgentContextSpecBuilder` | `...discovery.extract` | Strategy interface for building a context spec from a BPMN element |
 | `AdHocSubProcessCatalogueBuilder` | `...discovery.extract` | Default catalogue builder; reads child activities of an ad-hoc subprocess |
+| `AgentToolEntryContributor` | `...discovery.extract` | Extension point: describes custom tool activities (name, description, input schema) |
+| `AgentToolCatalogueEnricher` | `...discovery.runtime` | Extension point: per-turn adjustment of the tool catalogue against the scope execution |
 | `BpmnExtensionContextSpecBuilder` | `...discovery.extract` | Default context spec builder; reads `<agent:context>` extension elements |
 | `AgentToolCatalogueRegistry` | `...discovery.registry` | Lookup and cache for tool catalogues |
 | `AgentContextSpecRegistry` | `...discovery.registry` | Lookup and cache for context specifications |

@@ -8,6 +8,7 @@ import org.finos.fluxnova.bpm.engine.ai.agent.discovery.model.ResolvedContext;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.registry.AgentContextSpecRegistry;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.registry.AgentToolCatalogueRegistry;
 import org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.AgentContextResolver;
+import org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.AgentToolCatalogueEnricher;
 import org.finos.fluxnova.bpm.engine.ai.agent.llm.service.LlmService;
 import org.finos.fluxnova.bpm.engine.ai.agent.model.AgentConfig;
 import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.model.AgentOrchestrationConfig;
@@ -75,14 +76,33 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
     private final LlmService llmService;
     private final ToolInvocationService toolInvocationService;
     private final AgentStateManager stateManager;
-    private final AgentTerminationHandler AgentTerminationHandler;
+    private final AgentTerminationHandler agentTerminationHandler;
+    /** Applied in order to the resolved catalogue on every turn; may be empty. */
+    private final List<AgentToolCatalogueEnricher> catalogueEnrichers;
 
     public AgentOrchestrationJobHandler(AgentConfigRegistry agentConfigRegistry,
             AgentToolCatalogueRegistry toolCatalogueRegistry,
             AgentContextSpecRegistry contextSpecRegistry, AgentContextResolver contextResolver,
             LlmService llmService,
             ToolInvocationService toolInvocationService, AgentStateManager stateManager,
-            AgentTerminationHandler AgentTerminationHandler) {
+            AgentTerminationHandler agentTerminationHandler) {
+        this(agentConfigRegistry, toolCatalogueRegistry, contextSpecRegistry, contextResolver,
+                llmService, toolInvocationService, stateManager, agentTerminationHandler,
+                List.of());
+    }
+
+    /**
+     * @param catalogueEnrichers applied in order to the resolved tool catalogue on every turn,
+     *                           against the agentic scope execution; may be empty
+     */
+    public AgentOrchestrationJobHandler(AgentConfigRegistry agentConfigRegistry,
+            AgentToolCatalogueRegistry toolCatalogueRegistry,
+            AgentContextSpecRegistry contextSpecRegistry, AgentContextResolver contextResolver,
+            LlmService llmService,
+            ToolInvocationService toolInvocationService, AgentStateManager stateManager,
+            AgentTerminationHandler agentTerminationHandler,
+            List<AgentToolCatalogueEnricher> catalogueEnrichers) {
+        this.catalogueEnrichers = List.copyOf(catalogueEnrichers);
         this.agentConfigRegistry = agentConfigRegistry;
         this.toolCatalogueRegistry = toolCatalogueRegistry;
         this.contextSpecRegistry = contextSpecRegistry;
@@ -90,7 +110,7 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
         this.llmService = llmService;
         this.toolInvocationService = toolInvocationService;
         this.stateManager = stateManager;
-        this.AgentTerminationHandler = AgentTerminationHandler;
+        this.agentTerminationHandler = agentTerminationHandler;
     }
 
     @Override
@@ -177,9 +197,11 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
                     "Tool catalogue is empty for activity '{}' in process '{}', terminating execution '{}'",
                     execution.getActivityId(), execution.getProcessDefinitionId(),
                     scopeExecutionId);
-            AgentTerminationHandler.complete(runtimeService, scopeExecutionId);
+            agentTerminationHandler.complete(runtimeService, scopeExecutionId);
             return;
         }
+
+        catalogue = enrichCatalogue(catalogue, execution);
 
         // Fallback to empty spec if no context is declared — resolver will include all process
         // variables
@@ -198,11 +220,32 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
         if (response.toolCalls().isEmpty()) {
             LOG.debug("No tool calls returned, triggering termination for scope '{}'", scopeExecutionId);
             // Complete the process if tool call is empty
-            AgentTerminationHandler.complete(runtimeService, scopeExecutionId);
+            agentTerminationHandler.complete(runtimeService, scopeExecutionId);
             return;
         }
         LOG.debug("Dispatching scope '{}': toolCalls='{}'", scopeExecutionId, response.toolCalls());
         dispatch(runtimeService, scopeExecutionId, catalogue, response.toolCalls(), execution, commandContext);
+    }
+
+    /**
+     * Applies the registered {@link AgentToolCatalogueEnricher}s in order. A failing enricher
+     * is logged and skipped, so a plugin problem degrades a tool description rather than
+     * failing the turn (which would roll back and repeat the LLM call).
+     */
+    private AgentToolCatalogue enrichCatalogue(AgentToolCatalogue catalogue, ExecutionEntity execution) {
+        AgentToolCatalogue current = catalogue;
+        for (AgentToolCatalogueEnricher enricher : catalogueEnrichers) {
+            try {
+                AgentToolCatalogue enriched = enricher.enrich(current, execution);
+                if (enriched != null) {
+                    current = enriched;
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("Tool catalogue enricher {} failed for scope '{}', skipping it: {}",
+                        enricher.getClass().getName(), execution.getId(), e.getMessage(), e);
+            }
+        }
+        return current;
     }
 
     @Override
@@ -219,7 +262,6 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
             List<ToolCallRequest> toolCalls, ExecutionEntity execution,
             CommandContext commandContext) {
         Set<String> pending = new HashSet<>();
-
         for (ToolCallRequest tc : toolCalls) {
             pending.add(tc.toolCallId());
             LOG.debug("dispatch() scope='{}' registering toolCallId='{}'", scopeExecutionId, tc.toolCallId());
@@ -242,7 +284,6 @@ public class AgentOrchestrationJobHandler implements JobHandler<AgentOrchestrati
         LOG.debug("dispatch() scope='{}' saving pending set={}", scopeExecutionId, pending);
         stateManager.savePendingToolCalls(runtimeService, scopeExecutionId, pending);
     }
-
 
     private List<ConversationEntry> appendToolResults(List<ConversationEntry> history,
             List<ToolResult> results) {

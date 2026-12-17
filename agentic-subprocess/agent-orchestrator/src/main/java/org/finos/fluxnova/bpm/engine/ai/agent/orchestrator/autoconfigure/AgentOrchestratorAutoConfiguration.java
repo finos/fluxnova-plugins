@@ -18,8 +18,9 @@ import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.service.AgentTerminat
 import org.finos.fluxnova.bpm.engine.ai.agent.service.ToolInvocationService;
 import org.finos.fluxnova.bpm.engine.ai.agent.orchestrator.state.AgentStateManager;
 import org.finos.fluxnova.bpm.engine.ai.agent.registry.AgentConfigRegistry;
+import org.finos.fluxnova.bpm.engine.ai.agent.discovery.runtime.AgentToolCatalogueEnricher;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 
@@ -64,7 +65,8 @@ public class AgentOrchestratorAutoConfiguration {
             LlmService llmService,
             ToolInvocationService toolInvocationService,
             AgentStateManager stateManager,
-            AgentTerminationHandler scopeCompleter) {
+            AgentTerminationHandler scopeCompleter,
+            ObjectProvider<AgentToolCatalogueEnricher> catalogueEnrichers) {
         return new AgentOrchestrationJobHandler(
                 agentConfigRegistry,
                 toolCatalogueRegistry,
@@ -73,7 +75,8 @@ public class AgentOrchestratorAutoConfiguration {
                 llmService,
                 toolInvocationService,
                 stateManager,
-                scopeCompleter
+                scopeCompleter,
+                catalogueEnrichers.orderedStream().toList()
         );
     }
 
