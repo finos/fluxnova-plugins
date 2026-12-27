@@ -73,7 +73,7 @@ jobs:
       project-path: ${{ steps.resolve-project.outputs.project-path }}
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           sparse-checkout: |
@@ -167,7 +167,7 @@ jobs:
       tag: ${{ steps.set-vars.outputs.tag }}
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           persist-credentials: true
