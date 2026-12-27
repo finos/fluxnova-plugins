@@ -49,7 +49,7 @@ jobs:
           echo "path=$PROJECT_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Cache Maven dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.m2/repository
           key: ${{ runner.os }}-maven-license-${{ hashFiles(format('{0}/pom.xml', steps.project.outputs.path)) }}
