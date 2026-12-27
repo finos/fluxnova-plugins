@@ -19,7 +19,7 @@ runs:
         server-password: CI_DEPLOY_PASSWORD
 
     - name: Cache Maven dependencies
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       env:
         cache-name: cache-mvn-deps
       with:
