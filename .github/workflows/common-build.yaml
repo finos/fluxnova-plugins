@@ -30,7 +30,7 @@ jobs:
       project-path: ${{ steps.project-meta.outputs.project-path }}
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve project metadata
         id: project-meta
